@@ -623,16 +623,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+      - name: Configure git identity for paperweight patches
+        run: |
+          git config --global user.name "KvantCore Bot"
+          git config --global user.email "kvantcore-bot@users.noreply.github.com"
       - name: Clone upstream
         run: |
           if [[ -n "\${{ github.event.inputs.git_ref }}" ]]; then
-            git clone --depth 1 --branch "\${{ github.event.inputs.git_ref }}" "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
+            git clone --branch "\${{ github.event.inputs.git_ref }}" --single-branch "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
           else
-            git clone --depth 1 "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
+            git clone --single-branch "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
           fi
       - name: Apply upstream Paper/Folia patches
         working-directory: upstream
-        run: ./gradlew applyPatches --no-daemon
+        run: |
+          if ./gradlew applyAllPatches --no-daemon; then
+            echo "Applied patches with applyAllPatches (paperweight v2)."
+          else
+            ./gradlew applyPatches --no-daemon
+          fi
       - name: Run KvantCore smart NMS patcher & anchor scanner
         run: |
           python3 fork-source/apply-kvant-patches.py \\
@@ -641,14 +650,23 @@ jobs:
             --report patch-report.json \\
             --summary patch-report.md
           cat patch-report.md >> "$GITHUB_STEP_SUMMARY" || true
-      - name: Build Mojmap Bundler JAR
+      - name: Build runnable server JAR (Paperclip / Bundler)
         working-directory: upstream
-        run: ./gradlew createMojmapBundlerJar --no-daemon
+        run: |
+          if ./gradlew tasks --all --no-daemon | grep -qE '^\\s*createMojmapPaperclipJar\\b'; then
+            ./gradlew createMojmapPaperclipJar --no-daemon
+          elif ./gradlew tasks --all --no-daemon | grep -qE '^\\s*createMojmapBundlerJar\\b'; then
+            ./gradlew createMojmapBundlerJar --no-daemon
+          else
+            ./gradlew createBundlerJar --no-daemon
+          fi
       - name: Upload built server JAR
         uses: actions/upload-artifact@v4
         with:
           name: kvant-fork-\${{ github.event.inputs.mc_version }}
-          path: upstream/*-server/build/libs/*.jar
+          path: |
+            upstream/*-server/build/libs/*.jar
+            upstream/build/libs/*.jar
           retention-days: 14
       - name: Upload NMS patch report
         if: always()
