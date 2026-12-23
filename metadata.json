@@ -1,0 +1,6 @@
+{
+  "name": "KvantCore — Ядро Minecraft Java 1.21.4",
+  "description": "Сверхбыстрое и экономное ядро сервера Minecraft: Java Edition 1.21.4 с многопоточным планировщиком регионов, палитрным хранилищем чанков, лабораторией протокола, живыми бенчмарками и выгрузкой полного исходного кода на Java 21.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

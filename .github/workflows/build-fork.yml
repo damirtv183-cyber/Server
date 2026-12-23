@@ -1,0 +1,101 @@
+name: Build Kvant Paper/Folia Fork
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: 'Репозиторий (PaperMC/Folia или PaperMC/Paper)'
+        required: true
+        type: choice
+        default: 'PaperMC/Folia'
+        options:
+          - PaperMC/Folia
+          - PaperMC/Paper
+      mc_version:
+        description: 'Целевая версия Minecraft'
+        required: true
+        type: choice
+        default: '1.21.4'
+        options:
+          - '1.21.4'
+          - '1.21.11'
+      git_ref:
+        description: 'Ветка или коммит (пусто = HEAD)'
+        required: false
+        default: ''
+      patch_mode:
+        description: 'Режим автопатчера (apply = безопасные автопатчи + отчёт, dry-run = только отчёт)'
+        required: true
+        type: choice
+        default: 'apply'
+        options:
+          - apply
+          - dry-run
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: '-Xmx10g -XX:+UseG1GC -XX:+ParallelRefProcEnabled'
+    steps:
+      - name: Checkout KvantCore repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Clone upstream repository
+        run: |
+          if [[ -n "${{ github.event.inputs.git_ref }}" ]]; then
+            git clone --depth 1 --branch "${{ github.event.inputs.git_ref }}" "https://github.com/${{ github.event.inputs.upstream }}.git" upstream
+          else
+            git clone --depth 1 "https://github.com/${{ github.event.inputs.upstream }}.git" upstream
+          fi
+          echo "Upstream commit: $(git -C upstream rev-parse --short HEAD)"
+
+      - name: Apply upstream Paper/Folia patches
+        working-directory: upstream
+        run: ./gradlew applyPatches --no-daemon
+
+      - name: Run KvantCore smart NMS patcher & anchor scanner
+        run: |
+          python3 fork-source/apply-kvant-patches.py \
+            --upstream upstream \
+            --mode "${{ github.event.inputs.patch_mode }}" \
+            --report patch-report.json \
+            --summary patch-report.md
+          cat patch-report.md >> "$GITHUB_STEP_SUMMARY" || true
+          cat patch-report.md
+
+      - name: Build Mojmap Bundler JAR
+        working-directory: upstream
+        run: ./gradlew createMojmapBundlerJar --no-daemon
+
+      - name: Record artifact SHA-256
+        run: |
+          find upstream -path "*-server/build/libs/*.jar" -print -exec sha256sum {} \;
+
+      - name: Upload built server JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvant-fork-${{ github.event.inputs.mc_version }}
+          path: upstream/*-server/build/libs/*.jar
+          retention-days: 14
+
+      - name: Upload NMS patch report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvant-patch-report-${{ github.event.inputs.mc_version }}
+          path: |
+            patch-report.json
+            patch-report.md
+          retention-days: 14

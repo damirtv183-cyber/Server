@@ -1,0 +1,252 @@
+{
+  "jdkVersion": "Eclipse Temurin OpenJDK 21.0.13.1+2-LTS",
+  "builtAt": "2026-12-23T14:57:27.000Z",
+  "kvantcore": {
+    "fileName": "kvantcore.jar",
+    "version": "1.4.0",
+    "sizeBytes": 163183,
+    "sha256": "0f7f4fefe8786899a6c1f1c1c6346cfe5e547e50e948badcd65a6d697b499c97",
+    "mainClass": "dev.kvant.KvantServer",
+    "sourceFiles": 46,
+    "smokeTestBootMs": 70,
+    "smokeTestIdleHeapMb": 5,
+    "smokeTestMaxHeapMb": 256,
+    "smokeTestMsptMs": 0.23,
+    "stressTest100Bots": {
+      "botsConnected": 100,
+      "chunksDelivered": 2500,
+      "sharedCacheHits": 2475,
+      "framesWritten": 30929,
+      "waveMs": 1049.4,
+      "tps": 20.0,
+      "msptAvgMs": 0.23,
+      "msptP95Ms": 0.12,
+      "msptPeakMs": 2.46,
+      "heapUsedMb": 30,
+      "stderrBytes": 0
+    },
+    "verified": true
+  },
+  "soaBenchmark": {
+    "entities": 100000,
+    "ticks": 50,
+    "oopMs": 35.214,
+    "soaMs": 16.023,
+    "speedup": 2.2,
+    "entities250kOopMs": 60.667,
+    "entities250kSoaMs": 32.204,
+    "entities250kSpeedup": 1.88,
+    "diff": 0
+  },
+  "varHandleQueueBenchmark": {
+    "messages": 2000000,
+    "linkedBlockingQueueMs": 263.52,
+    "varHandleSpscMs": 38.27,
+    "speedup": 6.89
+  },
+  "hscgBenchmark": {
+    "chunks": 36,
+    "sectionsTotal": 288,
+    "skippedAir": 100,
+    "classicMs": 103.73,
+    "classicNoiseCalls": 1253376,
+    "fastMs": 18.33,
+    "fastSpeedup": 5.66,
+    "fastSavedNoisePct": 97.6,
+    "fastFidelityPct": 94.05,
+    "refinedMs": 52.3,
+    "refinedSpeedup": 1.98,
+    "refinedSavedNoisePct": 81.7,
+    "refinedFidelityPct": 98.94
+  },
+  "java21Engines": [
+    {
+      "id": "fast-chunk-codec",
+      "name": "FastChunkCodec",
+      "mechanic": "Single-value fast-path + общий zlib кэш",
+      "workload": "48 секций × 120 зрителей (5 760 отправок)",
+      "baselineMs": 267.93,
+      "kvantMs": 1.92,
+      "speedup": 139.82,
+      "bonus": "−13.2% байт · 5712 hits",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "async-poi-ai-engine",
+      "name": "AsyncPoiAiEngine",
+      "mechanic": "Плоский long[] POI + double-buffered снимок",
+      "workload": "600 жителей × 2 400 POI × 20 раундов",
+      "baselineMs": 78.44,
+      "kvantMs": 8.76,
+      "speedup": 8.95,
+      "bonus": "0 блокировок тик-потока",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "flat-fluid-bus-engine",
+      "name": "FlatFluidAndBusEngine",
+      "mechanic": "byte[] жидкости + Command Trie + bitmask шина",
+      "workload": "64×64×500 BFS + 400k команд + 100k событий",
+      "baselineMs": 162.67,
+      "kvantMs": 27.22,
+      "speedup": 5.98,
+      "bonus": "Trie 9.46× · 0 regex",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "spatial-hash-tracker",
+      "name": "SpatialHashTracker",
+      "mechanic": "Zero-alloc int[] грид O(N) + 1× пакет",
+      "workload": "300 игроков × 1 200 сущн. × 30 тиков",
+      "baselineMs": 40.86,
+      "kvantMs": 10.07,
+      "speedup": 4.06,
+      "bonus": "без O(N²) пар на спавне",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "threaded-region-world",
+      "name": "ThreadedRegionWorld",
+      "mechanic": "Folia-подобные параллельные регионы",
+      "workload": "16 регионов · 32 000 сущн. (4 ядра CPU)",
+      "baselineMs": 195.99,
+      "kvantMs": 78.65,
+      "speedup": 2.49,
+      "bonus": "lock-free почтовые ящики",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "delta-entity-tracker",
+      "name": "DeltaEntityTracker",
+      "mechanic": "Dirty-Bitmask общий дельта-пакет",
+      "workload": "400 сущн. × 50 зрителей × 40 тиков",
+      "baselineMs": 59.5,
+      "kvantMs": 1.06,
+      "speedup": 56.39,
+      "bonus": "−92.3% трафика",
+      "verified": "EXACT"
+    },
+    {
+      "id": "shared-chunk-cache",
+      "name": "SharedChunkCache",
+      "mechanic": "1× zlib сжатие на версию чанка",
+      "workload": "24 чанка × 40 зрителей (960→24)",
+      "baselineMs": 20.96,
+      "kvantMs": 1.62,
+      "speedup": 12.91,
+      "bonus": "936 попаданий в кэш",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "bitset-hopper-graph",
+      "name": "BitsetHopperGraph",
+      "mechanic": "64-битная маска слотов (long tzcnt)",
+      "workload": "1000 сундуков × 2000 проверок",
+      "baselineMs": 38.54,
+      "kvantMs": 4.66,
+      "speedup": 8.27,
+      "bonus": "1 такт CPU на пустой слот",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "varhandle-packet-queue",
+      "name": "LockFreePacketQueue",
+      "mechanic": "VarHandle SPSC + 64B padding",
+      "workload": "2 000 000 пакетов (2 потока)",
+      "baselineMs": 263.52,
+      "kvantMs": 38.27,
+      "speedup": 6.89,
+      "bonus": "0 блокировок / 0 Node",
+      "verified": "EXACT"
+    },
+    {
+      "id": "hscg-chunk-gen",
+      "name": "HolographicChunkGenerator",
+      "mechanic": "Опорная решётка 5×5×5 + Flyweight CoW",
+      "workload": "36 чанков (288 секций)",
+      "baselineMs": 103.73,
+      "kvantMs": 18.33,
+      "speedup": 5.66,
+      "bonus": "−97.6% 3D-шума",
+      "verified": "94.05% (98.94% refine)"
+    },
+    {
+      "id": "sap-collider",
+      "name": "SweepAndPruneCollider",
+      "mechanic": "SoA AABB + Insertion Sort broadphase",
+      "workload": "2 000 сущн. × 25 тиков (288k пар)",
+      "baselineMs": 73.32,
+      "kvantMs": 13.57,
+      "speedup": 5.4,
+      "bonus": "0 AABB аллокаций",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "wavefront-light-3d",
+      "name": "WavefrontLight3D",
+      "mechanic": "4-битный свет + примитивный int[] круг",
+      "workload": "3D 16×16×16 × 400 пересчётов",
+      "baselineMs": 64.05,
+      "kvantMs": 27.55,
+      "speedup": 2.32,
+      "bonus": "−50% ОЗУ (2048 Б)",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "soa-entity-world",
+      "name": "SoAEntityWorld",
+      "mechanic": "Плоские SIMD double[] массивы",
+      "workload": "100 000 сущн. × 50 тиков",
+      "baselineMs": 35.214,
+      "kvantMs": 16.023,
+      "speedup": 2.2,
+      "bonus": "L1/L2 кэш-локальность",
+      "verified": "DIFF=0"
+    },
+    {
+      "id": "delta-wal-storage",
+      "name": "DeltaWalStorage",
+      "mechanic": "SIMD Arrays.mismatch + WAL CRC32",
+      "workload": "128 секций (дельта 12 блоков)",
+      "baselineMs": 6.907,
+      "kvantMs": 5.569,
+      "speedup": 1.24,
+      "bonus": "−99.5% диска (10 КБ vs 2 МБ)",
+      "verified": "EXACT"
+    }
+  ],
+  "paperPlugin": {
+    "fileName": "kvant-optimizer-plugin-3.0.0.jar",
+    "version": "4.0.0",
+    "mode": "FOLIA-NATIVE + ZERO-IDLE + ZERO-LIMITS",
+    "sizeBytes": 40264,
+    "sha256": "02b44a4c9f9adb4cace5dc78365ba7098ba1eccb92260170ae2da283b842786a",
+    "paperApiVersion": "1.21.4-R0.1-SNAPSHOT",
+    "testedOnPaperBuild": 232,
+    "limitsCount": 0,
+    "smokeTestIdleMsptMs": 2.65,
+    "smokeTestP95MsptMs": 5.29,
+    "verified": true
+  },
+  "jvmAgent": {
+    "fileName": "kvant-agent-1.0.0.jar",
+    "version": "1.3.0",
+    "sizeBytes": 2891,
+    "sha256": "23f5d7cca3ea874c4d5a1fd8885b31d02430ac1c107b26592db90d17bfead6f6",
+    "verified": true
+  },
+  "paperServer": {
+    "mcVersion": "1.21.4",
+    "build": 232,
+    "jarName": "paper-1.21.4-232.jar",
+    "sizeBytes": 51437498,
+    "sha256": "5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc",
+    "downloadUrl": "https://fill-data.papermc.io/v1/objects/5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc/paper-1.21.4-232.jar",
+    "smokeTestBootSeconds": 14.5,
+    "smokeTestIdleHeapMb": 433,
+    "smokeTestMaxHeapMb": 1536,
+    "verified": true
+  },
+  "containerRamMb": 4096,
+  "containerSwapMb": 0
+}

@@ -1,0 +1,24 @@
+# ============================================================================
+# KvantCore Fork Patch TEMPLATE (часть zero-alloc BlockPos авто-применяется скриптом
+# fork-source/apply-kvant-patches.py при строгой проверке безопасности!)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11)
+# Целевые файлы:
+#   - net/minecraft/world/level/block/entity/HopperBlockEntity.java
+#   - net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java
+# ============================================================================
+#
+# 1. Zero-alloc BlockPos в горячем цикле воронок (HopperBlockEntity):
+#    @@ getContainerAt(Level level, double x, double y, double z) @@
+#    -  BlockPos blockPos = BlockPos.containing(x, y, z);
+#    +  final BlockPos.MutableBlockPos blockPos = KVANT_HOPPER_POS.get()
+#    +      .set(Mth.floor(x), Mth.floor(y), Mth.floor(z));
+#    // Безопасно для Folia: ThreadLocal изолирует каждый поток региона!
+#
+# 2. Битовая маска занятых/неполных слотов (BitsetHopperGraph):
+#    - Хранить long fullMask / nonEmptyMask в Container (для 27/54 слотов).
+#    - Перебирать только непустые слоты через Long.numberOfTrailingZeros(mask)
+#      вместо линейного цикла for (int i = 0; i < size; i++).
+#
+# 3. Редстоун (Alternate Current + fastutil):
+#    - В config/paper-world-defaults.yml уже включён ALTERNATE_CURRENT.
+#    - Дополнительно можно заменить HashSet<BlockPos> обновлений на LongOpenHashSet.

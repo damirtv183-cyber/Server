@@ -1,0 +1,28 @@
+# ============================================================================
+# KvantCore Fork Patch TEMPLATE (не авто-применяется — смещения зависят от билда)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11)
+# Целевой файл: net/minecraft/network/Connection.java
+# ============================================================================
+#
+# Идея оптимизации (Netty Batch Flush — аналог Velocity / Paper flushing tweaks):
+# 1. На каждом мелком пакете движения/частей тела `channel.writeAndFlush(packet)`
+#    делает отдельный syscall writev/sendmsg в ядро Linux.
+# 2. Вместо мгновенного flush на каждый пакет используем `channel.write(packet)`
+#    для non-urgent пакетов (движение, метаданные, чанки) и делаем единый
+#    `channel.flush()` в конце тика региона/игрока (или при заполнении буфера > 64 КБ).
+#
+#    --- Connection.java (шаблон изменения) ---
+#    @@ doSendPacket(packet, listener, flush) @@
+#    -  ChannelFuture future = this.channel.writeAndFlush(packet);
+#    +  final boolean shouldFlush = flush || this.kvantPendingBytes >= 65536;
+#    +  ChannelFuture future = shouldFlush
+#    +      ? this.channel.writeAndFlush(packet)
+#    +      : this.channel.write(packet);
+#    +  this.kvantPendingBytes = shouldFlush ? 0 : (this.kvantPendingBytes + estimateSize(packet));
+#
+# 3. Обязательно оставлять немедленный flush для:
+#    - KeepAlive, Disconnect, Login/Config handshakes, Combat/Hurt/Explosion.
+#
+# Совместимость с Folia:
+# - Поля pendingBytes обновлять только внутри EventLoop-потока Netty
+#   (через `this.channel.eventLoop()`), либо хранить как `AtomicInteger`.

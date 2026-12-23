@@ -1,0 +1,28 @@
+# ============================================================================
+# KvantCore Fork Patch TEMPLATE (не авто-применяется — смещения зависят от билда)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11)
+# Целевые файлы:
+#   - net/minecraft/world/entity/ai/village/poi/PoiManager.java
+#   - net/minecraft/world/entity/ai/village/poi/PoiSection.java
+# ============================================================================
+#
+# Идея оптимизации (как в нашем KvantCore AsyncPoiAiEngine):
+# 1. При большом числе жителей (торговые залы, деревни) `findClosest` и
+#    `getInRange` создают Stream/Optional и обходят Map<BlockPos, PoiRecord>.
+# 2. Храним плоский примитивный `long[]` массив упакованных координат
+#    (`BlockPos.asLong`) по типам POI в `PoiSection`, с флагом `dirty` при
+#    добавлении/удалении записи.
+#
+#    --- PoiSection.java (шаблон изменения) ---
+#    @@ add / remove @@
+#    +  this.kvantCacheDirty = true;
+#
+#    --- PoiManager.java (шаблон изменения) ---
+#    @@ findClosest(typePredicate, posPredicate, origin, distance, occupancy) @@
+#    -  return this.getInRange(...).min(Comparator.comparingDouble(...));
+#    +  // Zero-alloc цикл по плоскому long[] без Stream/Optional/Comparator
+#    +  // с немедленным сравнением квадрата расстояния distSq < bestDistSq.
+#
+# Совместимость с Folia:
+# - Каждый `PoiSection` принадлежит региону чанка; пересборка `long[]` при
+#   `kvantCacheDirty` выполняется строго в потоке владеющего региона.

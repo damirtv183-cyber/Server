@@ -1,0 +1,29 @@
+# ============================================================================
+# KvantCore Fork Patch TEMPLATE (не авто-применяется — смещения зависят от билда)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11)
+# Целевой файл: net/minecraft/server/level/ServerEntity.java
+#               (+ ChunkMap.TrackedEntity)
+# ============================================================================
+#
+# Идея оптимизации (как в нашем KvantCore DeltaEntityTracker):
+# 1. В ванили при N игроках рядом с M мобами `sendChanges()` создаёт и
+#    сериализует один и тот же пакет позиции/поворота/головы многократно.
+# 2. Собираем immutable-пакет `ClientboundMoveEntityPacket` / `SetEntityMotionPacket`
+#    ОДИН раз за тик в локальную переменную и рассылаем одну ссылку всем зрителям.
+#
+#    --- ServerEntity.java (шаблон изменения) ---
+#    @@ sendChanges() @@
+#    -  // Повторное создание/сериализация при обходе trackedPlayers
+#    +  // Формируем общий пакет дельты один раз за тик на уровне entity:
+#    +  final Packet<?> movePkt = buildSharedDeltaPacket(dx, dy, dz, yRot, xRot, onGround);
+#    +  if (movePkt != null) {
+#    +      this.broadcast.accept(movePkt);
+#    +  }
+#
+# 3. Дополнительно: кэшировать encoded `ByteBuf` (pre-serialized frame) для
+#    стандартных метаданных/позиций сущностей на время текущего тика (1 раз на
+#    Netty-кодировщик вместо N раз при >15 игроках рядом).
+#
+# Совместимость с Folia:
+# - Полностью безопасно: каждая сущность тикает только в одном регионе,
+#   а отправленный Packet<?> — неизменяемый (immutable).
