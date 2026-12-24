@@ -100,15 +100,18 @@ jobs:
       - name: Build runnable server JAR (Paperclip / Bundler)
         working-directory: upstream
         run: |
-          if ./gradlew tasks --all --no-daemon | grep -qE '^\s*createMojmapPaperclipJar\b'; then
+          TASKS="$(./gradlew tasks --all --no-daemon)"
+          if grep -qE '(^|[[:space:]:])createMojmapPaperclipJar\b' <<< "$TASKS"; then
             echo "Building with createMojmapPaperclipJar..."
             ./gradlew createMojmapPaperclipJar --no-daemon
-          elif ./gradlew tasks --all --no-daemon | grep -qE '^\s*createMojmapBundlerJar\b'; then
+          elif grep -qE '(^|[[:space:]:])createMojmapBundlerJar\b' <<< "$TASKS"; then
             echo "Building with createMojmapBundlerJar..."
             ./gradlew createMojmapBundlerJar --no-daemon
+          elif grep -qE '(^|[[:space:]:])createReobfBundlerJar\b' <<< "$TASKS"; then
+            echo "Building with createReobfBundlerJar..."
+            ./gradlew createReobfBundlerJar --no-daemon
           else
-            echo "Building with createBundlerJar..."
-            ./gradlew createBundlerJar --no-daemon
+            ./gradlew createMojmapBundlerJar --no-daemon
           fi
 
       - name: Record artifact SHA-256

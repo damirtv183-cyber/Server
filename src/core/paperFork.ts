@@ -418,9 +418,9 @@ export function getPaperForkFiles(
 - \`setup-and-run.sh\` / \`setup-and-run.bat\` — запуск сервера (если JAR уже лежит в папке, скачивание пропускается и сервер стартует сразу!).
 - \`server.properties\`, \`bukkit.yml\`, \`spigot.yml\`, \`config/paper-global.yml\`, \`config/paper-world-defaults.yml\` — преднастроенные конфиги с Alternate Current redstone, оптимизацией воронок и JVM-флагами (\`${opts.gcProfile}\`).
 - \`kvant-optimizer-plugin/\` — исходники плагина (включая \`RegionRuntime.java\`).
-- \`fork-source/clone-and-patch.sh\`, \`fork-source/apply-kvant-patches.py\`, \`.github/workflows/build-fork.yml\` и 5 шаблонов патчей \`fork-source/patches/0001..0005-*.patch\` — готовая облачная сборка собственного форка \`PaperMC/Paper\` или \`PaperMC/Folia\` (1.21.4 / 1.21.11) через GitHub Actions с кэшем Gradle, безопасным автопатчером и отчётом по якорям.
+- \`fork-source/clone-and-patch.sh\`, \`fork-source/apply-kvant-patches.py\`, \`.github/workflows/build-fork.yml\` и 9 шаблонов патчей \`fork-source/patches/0001..0009-*.patch\` — готовая облачная сборка собственного форка \`PaperMC/Paper\` или \`PaperMC/Folia\` (1.21.4 / 1.21.11 / 26.3.x) через GitHub Actions с кэшем Gradle, безопасным автопатчером v2 и отчётом \`anchorSnippets\`.
 
-> Примечание: в режиме \`apply\` скрипт \`apply-kvant-patches.py\` применяет только строго проверенный, безопасный для Folia zero-alloc патч воронок (\`ThreadLocal<BlockPos.MutableBlockPos>\`) с откатом при ошибке и строит отчёт по всем 5 оптимизациям; крупные архитектурные изменения (\`0001\`, \`0003\`, \`0004\`, \`0005\`) оформлены как шаблоны под точные строки из отчёта.
+> Примечание: в режиме \`apply\` скрипт \`apply-kvant-patches.py v2\` безопасно применяет \`ThreadLocal<BlockPos.MutableBlockPos>\` во всех проверенных горячих классах (воронки, жидкости, POI, сущности, предметы/XP) с защитой от утечки и лямбда-захвата, а крупные архитектурные изменения (\`0001\`, \`0003\`, \`0004\`, \`0005\`, \`0007\`, \`0008\`, \`0009\`) документированы под точные строки \`anchorSnippets\`.
 
 ## Как запустить сервер
 1. Установите **JDK 21**.
@@ -662,12 +662,15 @@ jobs:
       - name: Build runnable server JAR (Paperclip / Bundler)
         working-directory: upstream
         run: |
-          if ./gradlew tasks --all --no-daemon | grep -qE '^\\s*createMojmapPaperclipJar\\b'; then
+          TASKS="$(./gradlew tasks --all --no-daemon)"
+          if grep -qE '(^|[[:space:]:])createMojmapPaperclipJar\\b' <<< "$TASKS"; then
             ./gradlew createMojmapPaperclipJar --no-daemon
-          elif ./gradlew tasks --all --no-daemon | grep -qE '^\\s*createMojmapBundlerJar\\b'; then
+          elif grep -qE '(^|[[:space:]:])createMojmapBundlerJar\\b' <<< "$TASKS"; then
             ./gradlew createMojmapBundlerJar --no-daemon
+          elif grep -qE '(^|[[:space:]:])createReobfBundlerJar\\b' <<< "$TASKS"; then
+            ./gradlew createReobfBundlerJar --no-daemon
           else
-            ./gradlew createBundlerJar --no-daemon
+            ./gradlew createMojmapBundlerJar --no-daemon
           fi
       - name: Upload built server JAR
         uses: actions/upload-artifact@v4
@@ -708,5 +711,9 @@ jobs:
     { path: 'fork-source/patches/0003-delta-entity-tracker.patch', label: '0003-delta-entity.patch', summary: 'Шаблон патча общего immutable-пакета дельты сущностей в ServerEntity.', content: patchDeltaEntityTracker },
     { path: 'fork-source/patches/0004-netty-batch-flush.patch', label: '0004-batch-flush.patch', summary: 'Шаблон патча пакетного flush в Connection для снижения syscall.', content: patchNettyBatchFlush },
     { path: 'fork-source/patches/0005-flat-poi-cache.patch', label: '0005-flat-poi.patch', summary: 'Шаблон патча плоского long[] индекса POI для жителей.', content: patchFlatPoiCache },
+    { path: 'fork-source/patches/0006-zero-alloc-blockpos-hotpaths.patch', label: '0006-blockpos-hotpaths.patch', summary: 'Zero-alloc ThreadLocal<MutableBlockPos> по 6 горячим классам NMS (авто-применяется).', content: '# Авто-применяется скриптом fork-source/apply-kvant-patches.py v2 (Hopper, Fluid, PoiManager, LivingEntity, ExperienceOrb, ItemEntity).\n' },
+    { path: 'fork-source/patches/0007-stream-free-entity-collision.patch', label: '0007-entity-collision.patch', summary: 'Шаблон оптимизации pushEntities() в LivingEntity без лишних аллокаций.', content: '# Шаблон для LivingEntity.pushEntities(): переиспользование буферов соседей и ранний выход.\n' },
+    { path: 'fork-source/patches/0008-fast-math-and-chunk-tick.patch', label: '0008-chunk-tick.patch', summary: 'Шаблон пропуска пустых чанков в ServerChunkCache.tickChunks().', content: '# Шаблон для ServerChunkCache: пропуск чистых чанков по битовой маске.\n' },
+    { path: 'fork-source/patches/0009-zero-alloc-inventory-and-xp.patch', label: '0009-item-xp-merge.patch', summary: 'Шаблон ранней фильтрации слияния ItemEntity / ExperienceOrb до сравнения DataComponents.', content: '# Дополняет KvantOptimizerPlugin v4.0.0 на уровне NMS ExperienceOrb и ItemEntity.\n' },
   ];
 }

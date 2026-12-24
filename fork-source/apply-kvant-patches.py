@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-KvantCore Smart NMS Patcher & Anchor Scanner (stdlib only, Folia-safe).
+KvantCore Smart NMS Patcher & Anchor Scanner v2 (stdlib only, Folia-safe).
 
 Modes:
-  - dry-run: scans cloned Paper/Folia upstream tree for NMS target classes,
+  - dry-run: scans cloned Paper/Folia upstream tree for 11 NMS hotspot classes,
              records exact file paths, anchor line numbers, and compact
              source snippets (±8 lines) in patch-report.json.
   - apply:   runs the same scan AND applies strictly-verified, idempotent,
-             brace-balanced, Folia-safe rewrites (with automatic rollback on
-             any structural check failure).
+             brace-balanced, Folia-safe zero-alloc rewrites (ThreadLocal
+             BlockPos.MutableBlockPos + safe escape/lambda analysis +
+             automatic rollback on any structural check failure).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"\bsendChunk\s*\(",
             r"\bClientboundLevelChunkWithLightPacket\b",
         ],
+        "autoBlockPos": False,
     },
     {
         "id": "zero-alloc-hopper",
@@ -42,6 +44,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"BlockPos\.containing\s*\(",
             r"\bpushItemsTick\s*\(",
         ],
+        "autoBlockPos": True,
+        "className": "HopperBlockEntity",
     },
     {
         "id": "redstone-evaluator",
@@ -52,6 +56,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"\bupdatePowerStrength\s*\(",
             r"HashSet<BlockPos>|ObjectLinkedOpenHashSet|ArrayDeque",
         ],
+        "autoBlockPos": False,
     },
     {
         "id": "delta-entity-tracker",
@@ -63,6 +68,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"ClientboundMoveEntityPacket",
             r"sendToTrackingPlayers|broadcastAndSend|broadcast\s*\(",
         ],
+        "autoBlockPos": False,
     },
     {
         "id": "netty-batch-flush",
@@ -74,6 +80,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"\bflushQueue\s*\(",
             r"\.writeAndFlush\s*\(",
         ],
+        "autoBlockPos": False,
     },
     {
         "id": "flat-poi-cache",
@@ -84,6 +91,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"\bfindClosest\s*\(",
             r"\bgetInRange\s*\(",
         ],
+        "autoBlockPos": True,
+        "className": "PoiManager",
     },
     {
         "id": "flat-poi-section",
@@ -94,6 +103,68 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"\brecords\b",
             r"\bgetRecords\s*\(",
         ],
+        "autoBlockPos": False,
+    },
+    {
+        "id": "zero-alloc-fluid",
+        "patch": "0006-zero-alloc-blockpos-hotpaths.patch",
+        "filename": "FlowingFluid.java",
+        "pathSuffix": "net/minecraft/world/level/material/FlowingFluid.java",
+        "anchors": [
+            r"\bspread\s*\(",
+            r"BlockPos\.containing\s*\(",
+        ],
+        "autoBlockPos": True,
+        "className": "FlowingFluid",
+    },
+    {
+        "id": "stream-free-collision",
+        "patch": "0007-stream-free-entity-collision.patch",
+        "filename": "LivingEntity.java",
+        "pathSuffix": "net/minecraft/world/entity/LivingEntity.java",
+        "anchors": [
+            r"\bpushEntities\s*\(",
+            r"BlockPos\.containing\s*\(",
+        ],
+        "autoBlockPos": True,
+        "className": "LivingEntity",
+    },
+    {
+        "id": "chunk-tick-hotpath",
+        "patch": "0008-fast-math-and-chunk-tick.patch",
+        "filename": "ServerChunkCache.java",
+        "pathSuffix": "net/minecraft/server/level/ServerChunkCache.java",
+        "anchors": [
+            r"\btickChunks\s*\(",
+            r"\bbroadcastChangedChunks\s*\(",
+        ],
+        "autoBlockPos": False,
+    },
+    {
+        "id": "zero-alloc-item-xp-merge",
+        "patch": "0009-zero-alloc-inventory-and-xp.patch",
+        "filename": "ExperienceOrb.java",
+        "pathSuffix": "net/minecraft/world/entity/ExperienceOrb.java",
+        "anchors": [
+            r"\bscanForEntities\s*\(",
+            r"\btryMergeToExisting\s*\(",
+            r"BlockPos\.containing\s*\(",
+        ],
+        "autoBlockPos": True,
+        "className": "ExperienceOrb",
+    },
+    {
+        "id": "zero-alloc-item-merge",
+        "patch": "0009-zero-alloc-inventory-and-xp.patch",
+        "filename": "ItemEntity.java",
+        "pathSuffix": "net/minecraft/world/entity/item/ItemEntity.java",
+        "anchors": [
+            r"\bmergeWithNeighbours\s*\(",
+            r"\btryToMerge\s*\(",
+            r"BlockPos\.containing\s*\(",
+        ],
+        "autoBlockPos": True,
+        "className": "ItemEntity",
     },
 ]
 
@@ -189,8 +260,6 @@ def braces_balanced(source: str) -> bool:
 
 
 def find_enclosing_method_span(source: str, pos: int) -> tuple[int, int] | None:
-    """Find the { ... } block of the enclosing method containing byte offset pos."""
-    # Walk forward/backward tracking brace depth relative to class depth=1
     depth = 0
     in_str = False
     in_char = False
@@ -245,11 +314,13 @@ def find_enclosing_method_span(source: str, pos: int) -> tuple[int, int] | None:
 
 
 def is_pos_var_readonly(after_decl: str, pos_var: str) -> tuple[bool, str]:
-    """Verify pos_var is never returned and only passed to safe read-only world/block lookups."""
+    """Verify pos_var is never returned, never captured by a lambda, and only used in read-only lookups."""
     if re.search(rf"\breturn\s+{re.escape(pos_var)}\b", after_decl):
-        return False, f"{pos_var} is returned from method"
+        return False, f"{pos_var} is returned"
     if re.search(rf"\b{re.escape(pos_var)}\s*=", after_decl):
         return False, f"{pos_var} is reassigned"
+    if "->" in after_decl:
+        return False, f"{pos_var} method contains lambda after decl"
 
     safe_prefix_re = re.compile(
         r"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
@@ -257,51 +328,45 @@ def is_pos_var_readonly(after_decl: str, pos_var: str) -> tuple[bool, str]:
     )
     safe_member_re = re.compile(r"^\s*\.(?:getX|getY|getZ)\s*\(")
 
-    for u in re.finditer(rf"\b{re.escape(pos_var)}\b", after_decl):
+    uses = list(re.finditer(rf"\b{re.escape(pos_var)}\b", after_decl))
+    if not uses:
+        return False, f"{pos_var} unused after decl"
+
+    for u in uses:
         prefix = after_decl[max(0, u.start() - 48):u.start()]
         suffix = after_decl[u.end():min(len(after_decl), u.end() + 24)]
         if safe_prefix_re.search(prefix) or safe_member_re.match(suffix):
             continue
-        return False, f"{pos_var} passed to unverified call near `{prefix.strip()[-28:]}{pos_var}{suffix.strip()[:20]}`"
+        return False, f"{pos_var} unverified call near `{prefix.strip()[-24:]}{pos_var}{suffix.strip()[:18]}`"
     return True, "ok"
 
 
-def try_apply_hopper_mutable_pos(path: Path) -> tuple[str, str]:
+def try_apply_mutable_blockpos(path: Path, class_name: str, field_name: str) -> tuple[str, str, int]:
     """
-    Strictly-safe, Folia-isolated zero-alloc rewrite inside HopperBlockEntity.
-    Works across 1.21.4, 1.21.11, and 26.3.x regardless of @Nullable/final/multiline
-    method signatures by matching `BlockPos.containing(x, y, z)` directly inside
-    its enclosing method and verifying full escape safety!
+    Strictly-safe, Folia-isolated zero-alloc rewrite using fully-qualified
+    `java.lang.ThreadLocal`, `net.minecraft.core.BlockPos.MutableBlockPos`, and
+    `net.minecraft.util.Mth.floor(...)` (requires ZERO new imports!).
     """
     src = path.read_text(encoding="utf-8")
-    if "KVANT_HOPPER_POS" in src:
-        return "already-applied", "KVANT_HOPPER_POS already present"
+    if field_name in src:
+        return "already-applied", f"{field_name} already present", 0
 
-    # Match local declaration: [final] BlockPos pos = BlockPos.containing(x, y, z);
     assign_re = re.compile(
-        r"([ \t]*)(?:final\s+)?BlockPos\s+(\w+)\s*=\s*BlockPos\.containing\(\s*([^,;()]+?)\s*,\s*([^,;()]+?)\s*,\s*([^,;()]+?)\s*\)\s*;"
+        r"([ \t]*)(?:final\s+)?BlockPos\s+(\w+)\s*=\s*BlockPos\.containing\(\s*([^,;()]+?(?:\(\))?)\s*,\s*([^,;()]+?(?:\(\))?)\s*,\s*([^,;()]+?(?:\(\))?)\s*\)\s*;"
     )
 
     matches = list(assign_re.finditer(src))
     if not matches:
-        # Also report any raw BlockPos.containing(...) lines to make diagnosis instant
-        raw_hits = [
-            f"L{idx + 1}: {ln.strip()}"
-            for idx, ln in enumerate(src.splitlines())
-            if "BlockPos.containing" in ln
-        ]
-        detail = "; ".join(raw_hits[:4]) if raw_hits else "none"
-        return "skipped", f"no assignable BlockPos.containing(...) declaration ({detail})"
+        return "no-safe-sites", "no assignable BlockPos.containing(x,y,z) local declaration", 0
 
     replaced_vars: list[str] = []
     skipped_reasons: list[str] = []
     candidate = src
 
-    # Process from bottom to top so earlier byte offsets stay valid
     for m in reversed(matches):
         span = find_enclosing_method_span(candidate, m.start())
         if not span:
-            skipped_reasons.append(f"{m.group(2)}: enclosing method not found")
+            skipped_reasons.append(f"{m.group(2)}: no enclosing method")
             continue
         _, method_end = span
         after_decl = candidate[m.end():method_end]
@@ -312,7 +377,7 @@ def try_apply_hopper_mutable_pos(path: Path) -> tuple[str, str]:
             continue
         indent, ax, ay, az = m.group(1), m.group(3), m.group(4), m.group(5)
         replacement = (
-            f"{indent}final BlockPos.MutableBlockPos {pos_var} = KVANT_HOPPER_POS.get().set("
+            f"{indent}final net.minecraft.core.BlockPos.MutableBlockPos {pos_var} = {field_name}.get().set("
             f"net.minecraft.util.Mth.floor({ax}), "
             f"net.minecraft.util.Mth.floor({ay}), "
             f"net.minecraft.util.Mth.floor({az}));"
@@ -321,58 +386,62 @@ def try_apply_hopper_mutable_pos(path: Path) -> tuple[str, str]:
         replaced_vars.append(pos_var)
 
     if not replaced_vars:
-        return "skipped", "; ".join(skipped_reasons) or "no safe BlockPos.containing site matched"
+        return "skipped", "; ".join(skipped_reasons[:3]) or "no safe BlockPos.containing site", 0
 
-    cls_match = re.search(r"public\s+(?:final\s+)?class\s+HopperBlockEntity\b[^{]*\{", candidate)
+    cls_match = re.search(
+        rf"public\s+(?:abstract\s+|final\s+)*class\s+{re.escape(class_name)}\b[^{{]*\{{",
+        candidate,
+    )
     if not cls_match:
-        return "skipped", "HopperBlockEntity class header not found"
+        return "skipped", f"{class_name} class header not found", 0
 
     field_decl = (
-        "\n    // KvantCore Folia-safe zero-alloc BlockPos reuse for hopper lookups\n"
-        "    private static final ThreadLocal<BlockPos.MutableBlockPos> KVANT_HOPPER_POS = "
-        "ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);\n"
+        f"\n    // KvantCore Folia-safe zero-alloc BlockPos reuse\n"
+        f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {field_name} = "
+        f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
     )
     candidate = candidate[:cls_match.end()] + field_decl + candidate[cls_match.end():]
 
     if not braces_balanced(candidate):
-        return "rolled-back", "brace balance check failed after rewrite"
+        return "rolled-back", "brace balance check failed after rewrite", 0
 
     backup = path.with_suffix(path.suffix + ".kvant.bak")
     backup.write_text(src, encoding="utf-8")
     path.write_text(candidate, encoding="utf-8")
-    note = f"Replaced {', '.join(reversed(replaced_vars))} with ThreadLocal<BlockPos.MutableBlockPos>"
+    note = f"Replaced {', '.join(reversed(replaced_vars))} ({len(replaced_vars)} site(s)) with ThreadLocal<MutableBlockPos>"
     if skipped_reasons:
-        note += f" (skipped: {'; '.join(skipped_reasons)})"
-    return "applied", note
+        note += f" (skipped {len(skipped_reasons)})"
+    return "applied", note, len(replaced_vars)
 
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        f"## KvantCore NMS Patch Report (`{report['mode']}`)",
+        f"## KvantCore NMS Patch Report v2 (`{report['mode']}`)",
         "",
         f"- **Upstream:** `{report['upstream']}`",
-        f"- **Auto-patches applied:** **{report['appliedCount']}**",
+        f"- **Auto-patches applied (files):** **{report['appliedCount']}** (**{report['totalSitesPatched']}** hot sites rewritten)",
         f"- **Targets located:** **{report['foundCount']} / {len(report['targets'])}**",
         "",
-        "| Target | File | Matches | Auto-Patch Status | Details |",
+        "| Target | File | Matches | Status | Details |",
         "| --- | --- | --- | --- | --- |",
     ]
     for item in report["targets"]:
-        file_disp = item["files"][0] if item["files"] else "*(not found)*"
+        file_disp = item["primaryFile"] or "*(not found)*"
         total_hits = sum(len(v) for v in item["anchors"].values())
         lines.append(
             f"| `{item['id']}` | `{file_disp}` | {total_hits} | `{item['patchStatus']}` | {item['patchMessage']} |"
         )
     lines.append("")
     lines.append(
-        "> Safe auto-patches only rewrite strictly verified, Folia-isolated lines. "
+        "> Safe auto-patches only rewrite strictly verified, Folia-isolated read-only lines "
+        "(zero new imports, no lambda capture, brace-balanced with `.kvant.bak` backup). "
         "Exact context snippets for all anchors are saved in `patch-report.json` under `anchorSnippets`."
     )
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher")
+    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher v2")
     parser.add_argument("--upstream", required=True, help="Path to cloned Paper/Folia directory")
     parser.add_argument("--mode", choices=["dry-run", "apply"], default="dry-run")
     parser.add_argument("--report", default="patch-report.json")
@@ -389,6 +458,7 @@ def main() -> int:
 
     results: list[dict[str, Any]] = []
     applied_count = 0
+    total_sites = 0
     found_count = 0
 
     for spec in TARGET_SPECS:
@@ -403,10 +473,13 @@ def main() -> int:
         if primary is not None:
             found_count += 1
             anchors, snippets = scan_anchors(primary, spec["anchors"])
-            if args.mode == "apply" and spec["id"] == "zero-alloc-hopper":
-                patch_status, patch_message = try_apply_hopper_mutable_pos(primary)
+            if args.mode == "apply" and spec.get("autoBlockPos"):
+                cls_name = spec["className"]
+                field_name = f"KVANT_{cls_name.upper()}_POS"
+                patch_status, patch_message, sites = try_apply_mutable_blockpos(primary, cls_name, field_name)
                 if patch_status == "applied":
                     applied_count += 1
+                    total_sites += sites
         else:
             patch_status = "not-found"
             patch_message = "File absent in this upstream layout/version"
@@ -429,6 +502,7 @@ def main() -> int:
         "upstream": str(args.upstream),
         "mode": args.mode,
         "appliedCount": applied_count,
+        "totalSitesPatched": total_sites,
         "foundCount": found_count,
         "targets": results,
     }

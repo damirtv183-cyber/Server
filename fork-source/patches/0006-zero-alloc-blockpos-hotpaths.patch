@@ -1,0 +1,16 @@
+# ============================================================================
+# KvantCore Fork Patch 0006 — Zero-Alloc BlockPos Hotpaths
+# (авто-применяется скриптом apply-kvant-patches.py v2 с escape-анализом!)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11 / 26.3.x)
+# Целевые файлы:
+#   - HopperBlockEntity.java
+#   - FlowingFluid.java
+#   - PoiManager.java
+#   - LivingEntity.java
+#   - ExperienceOrb.java
+#   - ItemEntity.java
+# ============================================================================
+# Использует полностью квалифицированные типы:
+#   java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos>
+#   net.minecraft.util.Mth.floor(...)
+# — не требует новых import и полностью изолировано между регионами Folia.

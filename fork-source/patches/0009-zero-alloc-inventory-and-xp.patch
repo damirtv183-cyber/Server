@@ -1,0 +1,13 @@
+# ============================================================================
+# KvantCore Fork Patch 0009 TEMPLATE — Zero-Alloc Item & XP Merge
+# (не авто-применяется — дополняет KvantOptimizerPlugin v4.0.0 64-bucket hash)
+# Цель: PaperMC/Paper или PaperMC/Folia (1.21.4 / 1.21.11 / 26.3.x)
+# Целевые файлы:
+#   - net/minecraft/world/entity/ExperienceOrb.java (scanForEntities, tryMergeToExisting)
+#   - net/minecraft/world/entity/item/ItemEntity.java (mergeWithNeighbours, tryToMerge)
+# ============================================================================
+# Идея оптимизации:
+# 1. На фермах (120+ предметов и 120+ XP) NMS вызывает getEntitiesOfClass()
+#    через каждые несколько тиков для каждой сущности.
+# 2. Переиспользование локального AABB и ранний фильтр по Item / XP count
+#    до сравнения DataComponents / NBT убирает большую часть нагрузки в кучках.
