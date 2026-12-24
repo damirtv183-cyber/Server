@@ -591,12 +591,13 @@ on:
         description: 'Целевая версия Minecraft'
         required: true
         type: choice
-        default: '${opts.mcVersion}'
+        default: '1.21.11'
         options:
-          - '1.21.4'
           - '1.21.11'
+          - '1.21.4'
+          - '26.3.x'
       git_ref:
-        description: 'Ветка или коммит (пусто = HEAD)'
+        description: 'Ветка или коммит (пусто = авто ver/<mc_version>)'
         required: false
         default: ''
       patch_mode:
@@ -616,10 +617,18 @@ jobs:
       GRADLE_OPTS: '-Xmx10g -XX:+UseG1GC -XX:+ParallelRefProcEnabled'
     steps:
       - uses: actions/checkout@v4
+      - name: Choose JDK version for selected Minecraft version
+        id: jdk
+        run: |
+          if [[ "\${{ github.event.inputs.mc_version }}" == 26.* ]]; then
+            echo "version=25" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=21" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: \${{ steps.jdk.outputs.version }}
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -629,11 +638,11 @@ jobs:
           git config --global user.email "kvantcore-bot@users.noreply.github.com"
       - name: Clone upstream
         run: |
-          if [[ -n "\${{ github.event.inputs.git_ref }}" ]]; then
-            git clone --branch "\${{ github.event.inputs.git_ref }}" --single-branch "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
-          else
-            git clone --single-branch "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
+          REF="\${{ github.event.inputs.git_ref }}"
+          if [[ -z "$REF" ]]; then
+            REF="ver/\${{ github.event.inputs.mc_version }}"
           fi
+          git clone --branch "$REF" --single-branch "https://github.com/\${{ github.event.inputs.upstream }}.git" upstream
       - name: Apply upstream Paper/Folia patches
         working-directory: upstream
         run: |

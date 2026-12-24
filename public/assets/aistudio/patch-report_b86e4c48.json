@@ -1,0 +1,178 @@
+{
+  "upstream": "upstream",
+  "mode": "apply",
+  "appliedCount": 0,
+  "foundCount": 7,
+  "targets": [
+    {
+      "id": "shared-chunk-cache",
+      "patch": "0001-shared-encoded-chunk-cache.patch",
+      "filename": "PlayerChunkSender.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/server/network/PlayerChunkSender.java"
+      ],
+      "anchors": {
+        "\\bsendChunk\\s*\\(": [
+          70,
+          81
+        ],
+        "\\bClientboundLevelChunkWithLightPacket\\b": [
+          14,
+          84
+        ]
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0001-shared-encoded-chunk-cache.patch"
+    },
+    {
+      "id": "zero-alloc-hopper",
+      "patch": "0002-zero-alloc-hopper-and-redstone.patch",
+      "filename": "HopperBlockEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/level/block/entity/HopperBlockEntity.java"
+      ],
+      "anchors": {
+        "\\bgetContainerAt\\s*\\(": [
+          678,
+          694,
+          714,
+          715,
+          718,
+          722,
+          724
+        ],
+        "BlockPos\\.containing\\s*\\(": [
+          516,
+          697
+        ],
+        "\\bpushItemsTick\\s*\\(": [
+          141
+        ]
+      },
+      "patchStatus": "skipped",
+      "patchMessage": "getContainerAt(Level, double, double, double) signature not matched"
+    },
+    {
+      "id": "redstone-evaluator",
+      "patch": "0002-zero-alloc-hopper-and-redstone.patch",
+      "filename": "ExperimentalRedstoneWireEvaluator.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java"
+      ],
+      "anchors": {
+        "\\bupdatePowerStrength\\s*\\(": [
+          31
+        ],
+        "HashSet<BlockPos>": []
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0002-zero-alloc-hopper-and-redstone.patch"
+    },
+    {
+      "id": "delta-entity-tracker",
+      "patch": "0003-delta-entity-tracker.patch",
+      "filename": "ServerEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/server/level/ServerEntity.java"
+      ],
+      "anchors": {
+        "\\bsendChanges\\s*\\(": [
+          116
+        ],
+        "ClientboundMoveEntityPacket": [
+          18,
+          166,
+          286,
+          287,
+          290
+        ],
+        "broadcast\\s*\\(": []
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0003-delta-entity-tracker.patch"
+    },
+    {
+      "id": "netty-batch-flush",
+      "patch": "0004-netty-batch-flush.patch",
+      "filename": "Connection.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/network/Connection.java",
+        "folia-server/src/minecraft/java/net/minecraft/server/jsonrpc/Connection.java"
+      ],
+      "anchors": {
+        "\\bdoSendPacket\\s*\\(": [
+          536,
+          538,
+          542
+        ],
+        "\\bflushQueue\\s*\\(": [
+          477,
+          484,
+          488,
+          511,
+          579,
+          592,
+          655,
+          665
+        ],
+        "\\.writeAndFlush\\s*\\(": [
+          378,
+          394,
+          553,
+          556
+        ]
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0004-netty-batch-flush.patch"
+    },
+    {
+      "id": "flat-poi-cache",
+      "patch": "0005-flat-poi-cache.patch",
+      "filename": "PoiManager.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiManager.java"
+      ],
+      "anchors": {
+        "\\bfindClosest\\s*\\(": [
+          326,
+          348
+        ],
+        "\\bgetInRange\\s*\\(": [
+          208,
+          229
+        ]
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0005-flat-poi-cache.patch"
+    },
+    {
+      "id": "flat-poi-section",
+      "patch": "0005-flat-poi-cache.patch",
+      "filename": "PoiSection.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiSection.java"
+      ],
+      "anchors": {
+        "\\brecords\\b": [
+          30,
+          40,
+          53,
+          56,
+          60,
+          82,
+          91,
+          97,
+          114,
+          133,
+          142,
+          155
+        ],
+        "\\bgetRecords\\s*\\(": [
+          63
+        ]
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0005-flat-poi-cache.patch"
+    }
+  ]
+}
