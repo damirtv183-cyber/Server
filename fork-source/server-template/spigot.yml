@@ -1,0 +1,7 @@
+# KvantCore Spigot defaults (no artificial gameplay limits)
+world-settings:
+  default:
+    merge-radius:
+      item: 2.5
+      exp: 3.0
+    hopper-can-load-chunks: false

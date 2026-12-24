@@ -114,21 +114,33 @@ jobs:
             ./gradlew createMojmapBundlerJar --no-daemon
           fi
 
-      - name: Record artifact SHA-256 and stage full Kvant bundle
+      - name: Record artifact SHA-256 and stage turnkey Kvant bundle
         run: |
-          mkdir -p kvant-bundle/plugins
+          mkdir -p kvant-bundle/plugins kvant-bundle/config
           find upstream -path "*/build/libs/*.jar" -print -exec sha256sum {} \;
-          cp upstream/*-server/build/libs/*.jar kvant-bundle/ 2>/dev/null || true
-          cp upstream/build/libs/*.jar kvant-bundle/ 2>/dev/null || true
+          for jar in upstream/*-server/build/libs/*.jar upstream/build/libs/*.jar; do
+            [[ -f "$jar" ]] || continue
+            case "$jar" in
+              *-sources.jar|*-javadoc.jar) continue ;;
+            esac
+            cp "$jar" kvant-bundle/
+          done
           if [[ -f builds/kvant-optimizer-plugin-3.0.0.jar ]]; then
             cp builds/kvant-optimizer-plugin-3.0.0.jar kvant-bundle/plugins/
           fi
           if [[ -f builds/kvant-agent-1.0.0.jar ]]; then
             cp builds/kvant-agent-1.0.0.jar kvant-bundle/
           fi
+          if [[ -d fork-source/server-template ]]; then
+            cp -r fork-source/server-template/. kvant-bundle/
+            chmod +x kvant-bundle/start.sh
+          fi
+          if [[ -f patch-report.md ]]; then
+            cp patch-report.md kvant-bundle/
+          fi
           ls -lhR kvant-bundle
 
-      - name: Upload built server JAR + Kvant plugin & agent
+      - name: Upload turnkey ready-to-run server ZIP
         uses: actions/upload-artifact@v4
         with:
           name: kvant-fork-${{ github.event.inputs.mc_version }}

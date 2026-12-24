@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
 """
-KvantCore Smart NMS Patcher & Anchor Scanner v3 (tuned to real Folia 1.21.11).
+KvantCore Smart NMS Patcher & Anchor Scanner v4 (real Folia 1.21.11 engine).
 
 All auto-patches use fully-qualified types (ZERO new imports), strict
-escape/lambda safety checks, brace-balance verification, and `.kvant.bak`
-backup/rollback. 100% Folia region-safe (ThreadLocal or immutable constants).
+escape/lambda/signature guards, brace-balance verification, idempotency checks,
+and `.kvant.bak` backup. 100% Folia region-safe & zero artificial limits.
 
-Real auto-patches applied in `--mode apply`:
-  1. Inline zero-alloc BlockPos reuse inside `.getBlockState/.getFluidState/
-     .getBlockEntity/.isEmptyBlock(BlockPos.containing(x, y, z))` across
-     HopperBlockEntity, LivingEntity, FlowingFluid, ExperienceOrb, ItemEntity,
-     PoiManager (fixes LivingEntity.java:476 and any inline hot lookups).
-  2. Local variable zero-alloc `ThreadLocal<BlockPos.MutableBlockPos>` for
-     `BlockPos pos = BlockPos.containing(x, y, z);` (fixes HopperBlockEntity
-     lines 545 & 769; wraps CraftBlock.at(level, pos) as pos.immutable() on
-     the rare event path for 100% safety!).
-  3. ExperienceOrb.java:276 static cached `KVANT_XP_TYPE_TEST` instead of
-     allocating `EntityTypeTest.forClass(ExperienceOrb.class)` on every XP spawn.
-
-Also captures expanded `anchorSnippets` for PlayerChunkSender (L81+),
-Connection (L492+), ServerEntity (L145+), and ExperienceOrb (L271+) so the
-next pass can patch SharedChunkCache, Netty Batch Flush, and DeltaEntityTracker.
+5 Real Auto-Patches Applied in `--mode apply`:
+  1. HopperBlockEntity.java (L545 + L769): ThreadLocal<MutableBlockPos> in both
+     suckInItems (including isCollisionShapeFullBlock) and getContainerAt
+     (with .immutable() wrap for CraftBlock.at).
+  2. LivingEntity.java (L476): inline zero-alloc ThreadLocal<MutableBlockPos>.
+  3. ExperienceOrb.java (L246 + L271-286): static KVANT_XP_TYPE_TEST + 64-bucket
+     ThreadLocal<WeakReference<ExperienceOrb>[]> O(1) fast-merge cache that skips
+     level.getEntities() and lambda allocations on XP piles.
+  4. ItemEntity.java (L249): early Item-identity pre-filter in mergeWithNeighbours()
+     before list allocation and expensive clipDirect() raycasts.
+  5. Connection.java (L505-509): EventLoop-local Netty Batch Flush for frequent
+     Play packets (MoveEntity, RotateHead, SetEntityMotion, SetEntityData,
+     LevelChunkWithLight) — up to 16 packets per syscall, auto-flush on turn end.
 """
 
 from __future__ import annotations
@@ -43,7 +41,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"public static void sendChunk\s*\(",
             r"new ClientboundLevelChunkWithLightPacket",
         ],
-        "snippetAfter": 32,
+        "snippetAfter": 24,
         "autoBlockPos": False,
     },
     {
@@ -65,10 +63,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "patch": "0002-zero-alloc-hopper-and-redstone.patch",
         "filename": "ExperimentalRedstoneWireEvaluator.java",
         "pathSuffix": "net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java",
-        "anchors": [
-            r"\bupdatePowerStrength\s*\(",
-        ],
-        "snippetAfter": 16,
+        "anchors": [r"\bupdatePowerStrength\s*\("],
+        "snippetAfter": 14,
         "autoBlockPos": False,
     },
     {
@@ -80,7 +76,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"new ClientboundMoveEntityPacket",
             r"sendToTrackingPlayers",
         ],
-        "snippetAfter": 28,
+        "snippetAfter": 20,
         "autoBlockPos": False,
     },
     {
@@ -92,18 +88,16 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"private void doSendPacket\s*\(",
             r"\.writeAndFlush\s*\(",
         ],
-        "snippetAfter": 30,
-        "autoBlockPos": False,
+        "snippetAfter": 24,
+        "autoNettyBatch": True,
     },
     {
         "id": "flat-poi-cache",
         "patch": "0005-flat-poi-cache.patch",
         "filename": "PoiManager.java",
         "pathSuffix": "net/minecraft/world/entity/ai/village/poi/PoiManager.java",
-        "anchors": [
-            r"\bfindClosest\s*\(",
-        ],
-        "snippetAfter": 14,
+        "anchors": [r"\bfindClosest\s*\("],
+        "snippetAfter": 12,
         "autoBlockPos": True,
         "className": "PoiManager",
     },
@@ -112,10 +106,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "patch": "0005-flat-poi-cache.patch",
         "filename": "PoiSection.java",
         "pathSuffix": "net/minecraft/world/entity/ai/village/poi/PoiSection.java",
-        "anchors": [
-            r"\bgetRecords\s*\(",
-        ],
-        "snippetAfter": 14,
+        "anchors": [r"\bgetRecords\s*\("],
+        "snippetAfter": 12,
         "autoBlockPos": False,
     },
     {
@@ -123,10 +115,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "patch": "0006-zero-alloc-blockpos-hotpaths.patch",
         "filename": "FlowingFluid.java",
         "pathSuffix": "net/minecraft/world/level/material/FlowingFluid.java",
-        "anchors": [
-            r"protected void spread\s*\(",
-        ],
-        "snippetAfter": 14,
+        "anchors": [r"protected void spread\s*\("],
+        "snippetAfter": 12,
         "autoBlockPos": True,
         "className": "FlowingFluid",
     },
@@ -139,7 +129,7 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"getBlockState\(BlockPos\.containing\(",
             r"private void pushEntities\s*\(|protected void pushEntities\s*\(",
         ],
-        "snippetAfter": 18,
+        "snippetAfter": 16,
         "autoBlockPos": True,
         "className": "LivingEntity",
     },
@@ -148,10 +138,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "patch": "0008-fast-math-and-chunk-tick.patch",
         "filename": "ServerChunkCache.java",
         "pathSuffix": "net/minecraft/server/level/ServerChunkCache.java",
-        "anchors": [
-            r"private void broadcastChangedChunks\s*\(",
-        ],
-        "snippetAfter": 18,
+        "anchors": [r"private void broadcastChangedChunks\s*\("],
+        "snippetAfter": 14,
         "autoBlockPos": False,
     },
     {
@@ -163,10 +151,11 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"private static boolean tryMergeToExisting\s*\(",
             r"EntityTypeTest\.forClass\(ExperienceOrb\.class\)",
         ],
-        "snippetAfter": 28,
+        "snippetAfter": 24,
         "autoBlockPos": True,
         "className": "ExperienceOrb",
         "autoXpTypeTest": True,
+        "autoXpFastCache": True,
     },
     {
         "id": "zero-alloc-item-merge",
@@ -177,9 +166,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
             r"void mergeWithNeighbours\s*\(",
             r"this\.tryToMerge\(",
         ],
-        "snippetAfter": 24,
+        "snippetAfter": 20,
         "autoBlockPos": True,
         "className": "ItemEntity",
+        "autoItemPreFilter": True,
     },
 ]
 
@@ -338,10 +328,6 @@ def inject_class_field(src: str, class_name: str, field_decl: str) -> str | None
 
 
 def is_pos_var_readonly(after_decl: str, pos_var: str, allow_hopper_helpers: bool) -> tuple[bool, str, bool]:
-    """
-    Verify pos_var is safe for ThreadLocal<MutableBlockPos>.
-    Returns (is_safe, reason, needs_craftblock_immutable_wrap).
-    """
     if re.search(rf"\breturn\s+{re.escape(pos_var)}\b", after_decl):
         return False, f"{pos_var} is returned", False
     if re.search(rf"\b{re.escape(pos_var)}\s*=", after_decl):
@@ -349,14 +335,17 @@ def is_pos_var_readonly(after_decl: str, pos_var: str, allow_hopper_helpers: boo
     if "->" in after_decl:
         return False, f"{pos_var} method contains lambda after decl", False
 
-    extra_safe = r"|getSourceContainer" if allow_hopper_helpers else ""
-    safe_prefix_re = re.compile(
-        rf"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
-        rf"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded)\s*\(\s*$"
-        rf"|(?:^|[\s(,]){r'getSourceContainer'}\s*\([^()]*,\s*$)" if allow_hopper_helpers else
-        r"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
-        r"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded)\s*\(\s*$)"
-    )
+    if allow_hopper_helpers:
+        safe_prefix_re = re.compile(
+            r"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
+            r"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded|isCollisionShapeFullBlock)\s*\([^()]*$"
+            r"|(?:^|[\s(,])getSourceContainer\s*\([^()]*,\s*$)"
+        )
+    else:
+        safe_prefix_re = re.compile(
+            r"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
+            r"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded|isCollisionShapeFullBlock)\s*\([^()]*$)"
+        )
     craftblock_prefix_re = re.compile(r"CraftBlock\.at\s*\([^,()]+,\s*$")
     safe_member_re = re.compile(r"^\s*\.(?:getX|getY|getZ|immutable)\s*\(")
 
@@ -366,7 +355,7 @@ def is_pos_var_readonly(after_decl: str, pos_var: str, allow_hopper_helpers: boo
 
     needs_wrap = False
     for u in uses:
-        prefix = after_decl[max(0, u.start() - 56):u.start()]
+        prefix = after_decl[max(0, u.start() - 60):u.start()]
         suffix = after_decl[u.end():min(len(after_decl), u.end() + 24)]
         if safe_prefix_re.search(prefix) or safe_member_re.match(suffix):
             continue
@@ -380,14 +369,12 @@ def is_pos_var_readonly(after_decl: str, pos_var: str, allow_hopper_helpers: boo
 def apply_blockpos_optimizations(
     src: str, class_name: str, field_name: str, allow_hopper_helpers: bool
 ) -> tuple[str, list[str], list[str], int]:
-    """Apply BOTH inline read-only BlockPos.containing(...) and local var rewrites."""
     candidate = src
     notes: list[str] = []
     skipped: list[str] = []
     sites = 0
 
     arg_pat = r"[^,;()]+?(?:\(\)[^,;()]*)?"
-    # 1) Inline read-only lookups: .getBlockState(BlockPos.containing(a, b, c))
     inline_re = re.compile(
         r"(\.(?:getBlockState|getFluidState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|isEmptyBlock)\s*\(\s*)"
         rf"BlockPos\.containing\(\s*({arg_pat})\s*,\s*({arg_pat})\s*,\s*({arg_pat})\s*\)"
@@ -410,7 +397,8 @@ def apply_blockpos_optimizations(
         sites += inline_count
         notes.append(f"inline({inline_count})")
 
-    # 2) Local variable declarations: [final] BlockPos pos = BlockPos.containing(x, y, z);
+    extra_fields: list[str] = []
+    local_idx = 0
     assign_re = re.compile(
         rf"([ \t]*)(?:final\s+)?BlockPos\s+(\w+)\s*=\s*BlockPos\.containing\(\s*({arg_pat})\s*,\s*({arg_pat})\s*,\s*({arg_pat})\s*\)\s*;"
     )
@@ -436,9 +424,17 @@ def apply_blockpos_optimizations(
                 new_after,
             )
 
+        local_idx += 1
+        local_field = f"{field_name}_{local_idx}"
+        if local_field not in src:
+            extra_fields.append(
+                f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {local_field} = "
+                f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
+            )
+
         indent, ax, ay, az = m.group(1), m.group(3), m.group(4), m.group(5)
         replacement = (
-            f"{indent}final net.minecraft.core.BlockPos.MutableBlockPos {pos_var} = {field_name}.get().set("
+            f"{indent}final net.minecraft.core.BlockPos.MutableBlockPos {pos_var} = {local_field}.get().set("
             f"net.minecraft.util.Mth.floor({ax}), "
             f"net.minecraft.util.Mth.floor({ay}), "
             f"net.minecraft.util.Mth.floor({az}));"
@@ -447,16 +443,19 @@ def apply_blockpos_optimizations(
         sites += 1
         notes.append(f"local:{pos_var}")
 
-    if sites > 0 and field_name not in src:
-        field_decl = (
-            f"\n    // KvantCore Folia-safe zero-alloc BlockPos reuse\n"
-            f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {field_name} = "
-            f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
-        )
-        injected = inject_class_field(candidate, class_name, field_decl)
-        if injected is None:
-            return src, [], [f"{class_name} header not found"], 0
-        candidate = injected
+    if sites > 0:
+        decls = ["\n    // KvantCore Folia-safe zero-alloc BlockPos reuse (distinct slot per method, zero aliasing)\n"]
+        if inline_count > 0 and field_name not in src:
+            decls.append(
+                f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {field_name} = "
+                f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
+            )
+        decls.extend(extra_fields)
+        if len(decls) > 1:
+            injected = inject_class_field(candidate, class_name, "".join(decls))
+            if injected is None:
+                return src, [], [f"{class_name} header not found"], 0
+            candidate = injected
 
     return candidate, notes, skipped, sites
 
@@ -481,9 +480,157 @@ def apply_xp_type_test(src: str) -> tuple[str, int, str]:
     return injected, count, f"xpTypeTest({count})"
 
 
+def apply_xp_fast_cache(src: str) -> tuple[str, int, str]:
+    """
+    Inject a 64-bucket ThreadLocal<WeakReference<?>[]> O(1) spatial hash inside
+    ExperienceOrb.tryMergeToExisting to bypass level.getEntities() on XP piles!
+    100% Folia-safe (ThreadLocal per region thread, checks hint.level()==level).
+    """
+    marker = "KVANT_XP_FAST_CACHE"
+    if marker in src:
+        return src, 0, "xp-fast-cache-already-applied"
+
+    pat = re.compile(
+        r"(List<ExperienceOrb>\s+entities\s*=\s*level\.getEntities\(\s*"
+        r"(?:KVANT_XP_TYPE_TEST|EntityTypeTest\.forClass\(ExperienceOrb\.class\))\s*,\s*aabb\s*,\s*experienceOrb1\s*->\s*canMerge\(experienceOrb1,\s*randomInt,\s*amount\)\s*\)\s*;\s*"
+        r"if\s*\(!entities\.isEmpty\(\)\)\s*\{\s*"
+        r"ExperienceOrb\s+experienceOrb\s*=\s*entities\.get\(0\);\s*"
+        r"experienceOrb\.count\+\+;\s*"
+        r"experienceOrb\.age\s*=\s*0;\s*"
+        r"return\s+true;\s*"
+        r"\}\s*else\s*\{\s*"
+        r"return\s+false;\s*"
+        r"\})"
+    )
+    m = pat.search(src)
+    if not m:
+        return src, 0, "xp-fast-cache-signature-mismatch"
+
+    type_test_expr = "KVANT_XP_TYPE_TEST" if "KVANT_XP_TYPE_TEST" in src else "EntityTypeTest.forClass(ExperienceOrb.class)"
+    replacement = (
+        f"final KvantXpFastCache kvantCache = {marker}.get();\n"
+        "        final int kvantBucket = ((net.minecraft.util.Mth.floor(pos.x) >> 1) * 73856093 ^ (net.minecraft.util.Mth.floor(pos.z) >> 1) * 19349663) & 63;\n"
+        "        final java.lang.ref.WeakReference<?> kvantRef = kvantCache.slots[kvantBucket];\n"
+        "        if (kvantRef != null) {\n"
+        "            final Object kvantObj = kvantRef.get();\n"
+        "            if (kvantObj instanceof ExperienceOrb kvantHint && kvantHint.level() == level && !kvantHint.isRemoved() && aabb.intersects(kvantHint.getBoundingBox()) && canMerge(kvantHint, randomInt, amount)) {\n"
+        "                kvantHint.count++;\n"
+        "                kvantHint.age = 0;\n"
+        "                return true;\n"
+        "            }\n"
+        "        }\n"
+        f"        List<ExperienceOrb> entities = level.getEntities(\n"
+        f"            {type_test_expr}, aabb, experienceOrb1 -> canMerge(experienceOrb1, randomInt, amount)\n"
+        "        );\n"
+        "        if (!entities.isEmpty()) {\n"
+        "            ExperienceOrb experienceOrb = entities.get(0);\n"
+        "            kvantCache.slots[kvantBucket] = new java.lang.ref.WeakReference<>(experienceOrb);\n"
+        "            experienceOrb.count++;\n"
+        "            experienceOrb.age = 0;\n"
+        "            return true;\n"
+        "        } else {\n"
+        "            return false;\n"
+        "        }"
+    )
+
+    helper_decl = (
+        "\n    // KvantCore Folia-safe O(1) 64-bucket XP merge hint cache\n"
+        "    private static final class KvantXpFastCache { final java.lang.ref.WeakReference<?>[] slots = new java.lang.ref.WeakReference<?>[64]; }\n"
+        f"    private static final java.lang.ThreadLocal<KvantXpFastCache> {marker} = java.lang.ThreadLocal.withInitial(KvantXpFastCache::new);\n"
+    )
+    updated = src[:m.start()] + replacement + src[m.end():]
+    injected = inject_class_field(updated, "ExperienceOrb", helper_decl)
+    if injected is None:
+        return src, 0, "ExperienceOrb header not found"
+    return injected, 1, "xpFastCache64(1)"
+
+
+def apply_item_prefilter(src: str) -> tuple[str, int, str]:
+    """
+    Filter ItemEntity neighbours by exact Item identity BEFORE allocating them
+    into the returned List or running expensive clipDirect() raycasts.
+    """
+    marker = "kvantSelfItem"
+    if marker in src:
+        return src, 0, "item-prefilter-already-applied"
+
+    pat = re.compile(
+        r"(double\s+radius\s*=\s*this\.level\(\)\.spigotConfig\.itemMerge;[^\n]*\n)"
+        r"([ \t]*for\s*\(\s*ItemEntity\s+itemEntity\s*:\s*this\.level\(\)\s*\n"
+        r"[ \t]*\.getEntitiesOfClass\(\s*ItemEntity\.class\s*,\s*this\.getBoundingBox\(\)\.inflate\([^\n]+?\)\s*,\s*)"
+        r"(neighbour\s*->\s*neighbour\s*!=\s*this\s*&&\s*neighbour\.isMergable\(\))"
+    )
+    m = pat.search(src)
+    if not m:
+        return src, 0, "item-prefilter-signature-mismatch"
+
+    replacement = (
+        f"{m.group(1)}"
+        f"            final net.minecraft.world.item.Item {marker} = this.getItem().getItem();\n"
+        f"{m.group(2)}"
+        f"neighbour -> neighbour != this && neighbour.getItem().getItem() == {marker} && neighbour.isMergable()"
+    )
+    return src[:m.start()] + replacement + src[m.end():], 1, "itemPreFilter(1)"
+
+
+def apply_netty_batch_flush(src: str) -> tuple[str, int, str]:
+    """
+    Coalesce frequent Play packets on Netty's single EventLoop thread inside
+    Connection.doSendPacket (up to 16 packets per syscall, auto-flushed at the
+    end of the current EventLoop task). KeepAlive/Disconnect/Combat flush immediately!
+    """
+    marker = "kvantFlushScheduled"
+    if marker in src:
+        return src, 0, "netty-batch-already-applied"
+
+    pat = re.compile(
+        r"(else\s+if\s*\(\s*flush\s*\)\s*\{\s*\n)"
+        r"([ \t]*)(channelFuture\s*=\s*this\.channel\.writeAndFlush\(\s*packet\s*,\s*this\.channel\.voidPromise\(\)\s*\)\s*;[^\n]*\n)"
+    )
+    m = pat.search(src)
+    if not m:
+        return src, 0, "netty-batch-signature-mismatch"
+
+    indent = m.group(2)
+    replacement = (
+        f"{m.group(1)}"
+        f"{indent}final boolean kvantBatchable = packet instanceof net.minecraft.network.protocol.game.ClientboundMoveEntityPacket\n"
+        f"{indent}    || packet instanceof net.minecraft.network.protocol.game.ClientboundRotateHeadPacket\n"
+        f"{indent}    || packet instanceof net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket\n"
+        f"{indent}    || packet instanceof net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket\n"
+        f"{indent}    || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;\n"
+        f"{indent}if (kvantBatchable && this.kvantCoalesced < 15) {{\n"
+        f"{indent}    channelFuture = this.channel.write(packet, this.channel.voidPromise());\n"
+        f"{indent}    this.kvantCoalesced++;\n"
+        f"{indent}    if (!this.{marker}) {{\n"
+        f"{indent}        this.{marker} = true;\n"
+        f"{indent}        this.channel.eventLoop().execute(() -> {{\n"
+        f"{indent}            this.{marker} = false;\n"
+        f"{indent}            this.kvantCoalesced = 0;\n"
+        f"{indent}            if (this.channel != null && this.channel.isOpen()) this.channel.flush();\n"
+        f"{indent}        }});\n"
+        f"{indent}    }}\n"
+        f"{indent}}} else {{\n"
+        f"{indent}    this.kvantCoalesced = 0;\n"
+        f"{indent}    {m.group(3).lstrip()}"
+        f"{indent}}}\n"
+    )
+
+    fields_decl = (
+        "\n    // KvantCore EventLoop-local Netty batch flush (0 locks, Folia-safe)\n"
+        "    private int kvantCoalesced = 0;\n"
+        f"    private boolean {marker} = false;\n"
+    )
+    updated = src[:m.start()] + replacement + src[m.end():]
+    injected = inject_class_field(updated, "Connection", fields_decl)
+    if injected is None:
+        return src, 0, "Connection header not found"
+    return injected, 1, "nettyBatchFlush(1)"
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        f"## KvantCore NMS Patch Report v3 (`{report['mode']}`)",
+        f"## KvantCore NMS Patch Report v4 (`{report['mode']}`)",
         "",
         f"- **Upstream:** `{report['upstream']}`",
         f"- **Auto-patches applied (files):** **{report['appliedCount']}** (**{report['totalSitesPatched']}** hot sites rewritten)",
@@ -500,14 +647,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
     lines.append("")
     lines.append(
-        "> Every auto-patch uses fully-qualified types (0 new imports), strict escape/lambda safety, "
-        "brace-balance check, and `.kvant.bak` backup. All `anchorSnippets` are stored in `patch-report.json`."
+        "> All v4 auto-patches use fully-qualified types (0 new imports), strict Folia safety "
+        "(ThreadLocal or Netty EventLoop thread), brace-balance checks, and `.kvant.bak` backups."
     )
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher v3")
+    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher v4")
     parser.add_argument("--upstream", required=True, help="Path to cloned Paper/Folia directory")
     parser.add_argument("--mode", choices=["dry-run", "apply"], default="dry-run")
     parser.add_argument("--report", default="patch-report.json")
@@ -536,10 +683,15 @@ def main() -> int:
         patch_status = "audit-only"
         patch_message = f"See fork-source/patches/{spec['patch']}"
 
+        has_auto = any(
+            spec.get(k)
+            for k in ("autoBlockPos", "autoXpTypeTest", "autoXpFastCache", "autoItemPreFilter", "autoNettyBatch")
+        )
+
         if primary is not None:
             found_count += 1
             anchors, snippets = scan_anchors(primary, spec["anchors"], spec.get("snippetAfter", 16))
-            if args.mode == "apply" and (spec.get("autoBlockPos") or spec.get("autoXpTypeTest")):
+            if args.mode == "apply" and has_auto:
                 orig = primary.read_text(encoding="utf-8")
                 candidate = orig
                 file_notes: list[str] = []
@@ -560,12 +712,42 @@ def main() -> int:
                         file_sites += sites
 
                 if spec.get("autoXpTypeTest"):
-                    candidate, xp_sites, xp_note = apply_xp_type_test(candidate)
-                    if xp_sites > 0:
-                        file_notes.append(xp_note)
-                        file_sites += xp_sites
-                    elif "already" in xp_note:
-                        file_notes.append(xp_note)
+                    candidate, n, note = apply_xp_type_test(candidate)
+                    if n > 0:
+                        file_notes.append(note)
+                        file_sites += n
+                    elif "already" in note:
+                        file_notes.append(note)
+
+                if spec.get("autoXpFastCache"):
+                    candidate, n, note = apply_xp_fast_cache(candidate)
+                    if n > 0:
+                        file_notes.append(note)
+                        file_sites += n
+                    elif "already" in note:
+                        file_notes.append(note)
+                    else:
+                        file_skipped.append(note)
+
+                if spec.get("autoItemPreFilter"):
+                    candidate, n, note = apply_item_prefilter(candidate)
+                    if n > 0:
+                        file_notes.append(note)
+                        file_sites += n
+                    elif "already" in note:
+                        file_notes.append(note)
+                    else:
+                        file_skipped.append(note)
+
+                if spec.get("autoNettyBatch"):
+                    candidate, n, note = apply_netty_batch_flush(candidate)
+                    if n > 0:
+                        file_notes.append(note)
+                        file_sites += n
+                    elif "already" in note:
+                        file_notes.append(note)
+                    else:
+                        file_skipped.append(note)
 
                 if file_sites > 0:
                     if not braces_balanced(candidate):

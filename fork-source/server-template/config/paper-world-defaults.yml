@@ -1,0 +1,13 @@
+# KvantCore Paper/Folia world defaults (auto-migrated on first start)
+chunks:
+  prevent-moving-into-unloaded-chunks: true
+entities:
+  spawning:
+    per-player-mob-spawns: true
+hopper:
+  cooldown-when-full: true
+  disable-move-event: true
+  ignore-occluding-blocks: true
+misc:
+  redstone-implementation: ALTERNATE_CURRENT
+  update-pathfinding-on-block-update: false
