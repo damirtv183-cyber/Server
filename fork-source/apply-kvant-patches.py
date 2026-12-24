@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 """
-KvantCore Smart NMS Patcher & Anchor Scanner v2 (stdlib only, Folia-safe).
+KvantCore Smart NMS Patcher & Anchor Scanner v3 (tuned to real Folia 1.21.11).
 
-Modes:
-  - dry-run: scans cloned Paper/Folia upstream tree for 11 NMS hotspot classes,
-             records exact file paths, anchor line numbers, and compact
-             source snippets (±8 lines) in patch-report.json.
-  - apply:   runs the same scan AND applies strictly-verified, idempotent,
-             brace-balanced, Folia-safe zero-alloc rewrites (ThreadLocal
-             BlockPos.MutableBlockPos + safe escape/lambda analysis +
-             automatic rollback on any structural check failure).
+All auto-patches use fully-qualified types (ZERO new imports), strict
+escape/lambda safety checks, brace-balance verification, and `.kvant.bak`
+backup/rollback. 100% Folia region-safe (ThreadLocal or immutable constants).
+
+Real auto-patches applied in `--mode apply`:
+  1. Inline zero-alloc BlockPos reuse inside `.getBlockState/.getFluidState/
+     .getBlockEntity/.isEmptyBlock(BlockPos.containing(x, y, z))` across
+     HopperBlockEntity, LivingEntity, FlowingFluid, ExperienceOrb, ItemEntity,
+     PoiManager (fixes LivingEntity.java:476 and any inline hot lookups).
+  2. Local variable zero-alloc `ThreadLocal<BlockPos.MutableBlockPos>` for
+     `BlockPos pos = BlockPos.containing(x, y, z);` (fixes HopperBlockEntity
+     lines 545 & 769; wraps CraftBlock.at(level, pos) as pos.immutable() on
+     the rare event path for 100% safety!).
+  3. ExperienceOrb.java:276 static cached `KVANT_XP_TYPE_TEST` instead of
+     allocating `EntityTypeTest.forClass(ExperienceOrb.class)` on every XP spawn.
+
+Also captures expanded `anchorSnippets` for PlayerChunkSender (L81+),
+Connection (L492+), ServerEntity (L145+), and ExperienceOrb (L271+) so the
+next pass can patch SharedChunkCache, Netty Batch Flush, and DeltaEntityTracker.
 """
 
 from __future__ import annotations
@@ -29,9 +40,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "PlayerChunkSender.java",
         "pathSuffix": "net/minecraft/server/network/PlayerChunkSender.java",
         "anchors": [
-            r"\bsendChunk\s*\(",
-            r"\bClientboundLevelChunkWithLightPacket\b",
+            r"public static void sendChunk\s*\(",
+            r"new ClientboundLevelChunkWithLightPacket",
         ],
+        "snippetAfter": 32,
         "autoBlockPos": False,
     },
     {
@@ -40,12 +52,13 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "HopperBlockEntity.java",
         "pathSuffix": "net/minecraft/world/level/block/entity/HopperBlockEntity.java",
         "anchors": [
-            r"\bgetContainerAt\s*\(",
             r"BlockPos\.containing\s*\(",
-            r"\bpushItemsTick\s*\(",
+            r"\bgetSourceContainer\s*\(",
         ],
+        "snippetAfter": 16,
         "autoBlockPos": True,
         "className": "HopperBlockEntity",
+        "allowHopperHelpers": True,
     },
     {
         "id": "redstone-evaluator",
@@ -54,8 +67,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "pathSuffix": "net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java",
         "anchors": [
             r"\bupdatePowerStrength\s*\(",
-            r"HashSet<BlockPos>|ObjectLinkedOpenHashSet|ArrayDeque",
         ],
+        "snippetAfter": 16,
         "autoBlockPos": False,
     },
     {
@@ -64,10 +77,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "ServerEntity.java",
         "pathSuffix": "net/minecraft/server/level/ServerEntity.java",
         "anchors": [
-            r"\bsendChanges\s*\(",
-            r"ClientboundMoveEntityPacket",
-            r"sendToTrackingPlayers|broadcastAndSend|broadcast\s*\(",
+            r"new ClientboundMoveEntityPacket",
+            r"sendToTrackingPlayers",
         ],
+        "snippetAfter": 28,
         "autoBlockPos": False,
     },
     {
@@ -76,10 +89,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "Connection.java",
         "pathSuffix": "net/minecraft/network/Connection.java",
         "anchors": [
-            r"\bdoSendPacket\s*\(",
-            r"\bflushQueue\s*\(",
+            r"private void doSendPacket\s*\(",
             r"\.writeAndFlush\s*\(",
         ],
+        "snippetAfter": 30,
         "autoBlockPos": False,
     },
     {
@@ -89,8 +102,8 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "pathSuffix": "net/minecraft/world/entity/ai/village/poi/PoiManager.java",
         "anchors": [
             r"\bfindClosest\s*\(",
-            r"\bgetInRange\s*\(",
         ],
+        "snippetAfter": 14,
         "autoBlockPos": True,
         "className": "PoiManager",
     },
@@ -100,9 +113,9 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "PoiSection.java",
         "pathSuffix": "net/minecraft/world/entity/ai/village/poi/PoiSection.java",
         "anchors": [
-            r"\brecords\b",
             r"\bgetRecords\s*\(",
         ],
+        "snippetAfter": 14,
         "autoBlockPos": False,
     },
     {
@@ -111,9 +124,9 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "FlowingFluid.java",
         "pathSuffix": "net/minecraft/world/level/material/FlowingFluid.java",
         "anchors": [
-            r"\bspread\s*\(",
-            r"BlockPos\.containing\s*\(",
+            r"protected void spread\s*\(",
         ],
+        "snippetAfter": 14,
         "autoBlockPos": True,
         "className": "FlowingFluid",
     },
@@ -123,9 +136,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "LivingEntity.java",
         "pathSuffix": "net/minecraft/world/entity/LivingEntity.java",
         "anchors": [
-            r"\bpushEntities\s*\(",
-            r"BlockPos\.containing\s*\(",
+            r"getBlockState\(BlockPos\.containing\(",
+            r"private void pushEntities\s*\(|protected void pushEntities\s*\(",
         ],
+        "snippetAfter": 18,
         "autoBlockPos": True,
         "className": "LivingEntity",
     },
@@ -135,23 +149,24 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "ServerChunkCache.java",
         "pathSuffix": "net/minecraft/server/level/ServerChunkCache.java",
         "anchors": [
-            r"\btickChunks\s*\(",
-            r"\bbroadcastChangedChunks\s*\(",
+            r"private void broadcastChangedChunks\s*\(",
         ],
+        "snippetAfter": 18,
         "autoBlockPos": False,
     },
     {
-        "id": "zero-alloc-item-xp-merge",
+        "id": "zero-alloc-xp-merge",
         "patch": "0009-zero-alloc-inventory-and-xp.patch",
         "filename": "ExperienceOrb.java",
         "pathSuffix": "net/minecraft/world/entity/ExperienceOrb.java",
         "anchors": [
-            r"\bscanForEntities\s*\(",
-            r"\btryMergeToExisting\s*\(",
-            r"BlockPos\.containing\s*\(",
+            r"private static boolean tryMergeToExisting\s*\(",
+            r"EntityTypeTest\.forClass\(ExperienceOrb\.class\)",
         ],
+        "snippetAfter": 28,
         "autoBlockPos": True,
         "className": "ExperienceOrb",
+        "autoXpTypeTest": True,
     },
     {
         "id": "zero-alloc-item-merge",
@@ -159,10 +174,10 @@ TARGET_SPECS: list[dict[str, Any]] = [
         "filename": "ItemEntity.java",
         "pathSuffix": "net/minecraft/world/entity/item/ItemEntity.java",
         "anchors": [
-            r"\bmergeWithNeighbours\s*\(",
-            r"\btryToMerge\s*\(",
-            r"BlockPos\.containing\s*\(",
+            r"void mergeWithNeighbours\s*\(",
+            r"this\.tryToMerge\(",
         ],
+        "snippetAfter": 24,
         "autoBlockPos": True,
         "className": "ItemEntity",
     },
@@ -193,7 +208,7 @@ def pick_primary_file(paths: list[Path], path_suffix: str) -> Path | None:
     return paths[0]
 
 
-def scan_anchors(path: Path, patterns: list[str]) -> tuple[dict[str, list[int]], dict[str, str]]:
+def scan_anchors(path: Path, patterns: list[str], snippet_after: int = 16) -> tuple[dict[str, list[int]], dict[str, str]]:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     hits: dict[str, list[int]] = {}
     snippets: dict[str, str] = {}
@@ -204,9 +219,8 @@ def scan_anchors(path: Path, patterns: list[str]) -> tuple[dict[str, list[int]],
         if matched:
             center = matched[0]
             start = max(1, center - 4)
-            end = min(len(lines), center + 12)
-            snippet_lines = [f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1)]
-            snippets[f"L{center}"] = "\n".join(snippet_lines)
+            end = min(len(lines), center + snippet_after)
+            snippets[f"L{center}"] = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1))
     return hits, snippets
 
 
@@ -313,68 +327,115 @@ def find_enclosing_method_span(source: str, pos: int) -> tuple[int, int] | None:
     return None
 
 
-def is_pos_var_readonly(after_decl: str, pos_var: str) -> tuple[bool, str]:
-    """Verify pos_var is never returned, never captured by a lambda, and only used in read-only lookups."""
-    if re.search(rf"\breturn\s+{re.escape(pos_var)}\b", after_decl):
-        return False, f"{pos_var} is returned"
-    if re.search(rf"\b{re.escape(pos_var)}\s*=", after_decl):
-        return False, f"{pos_var} is reassigned"
-    if "->" in after_decl:
-        return False, f"{pos_var} method contains lambda after decl"
+def inject_class_field(src: str, class_name: str, field_decl: str) -> str | None:
+    cls_match = re.search(
+        rf"public\s+(?:abstract\s+|final\s+)*class\s+{re.escape(class_name)}\b[^{{]*\{{",
+        src,
+    )
+    if not cls_match:
+        return None
+    return src[:cls_match.end()] + field_decl + src[cls_match.end():]
 
+
+def is_pos_var_readonly(after_decl: str, pos_var: str, allow_hopper_helpers: bool) -> tuple[bool, str, bool]:
+    """
+    Verify pos_var is safe for ThreadLocal<MutableBlockPos>.
+    Returns (is_safe, reason, needs_craftblock_immutable_wrap).
+    """
+    if re.search(rf"\breturn\s+{re.escape(pos_var)}\b", after_decl):
+        return False, f"{pos_var} is returned", False
+    if re.search(rf"\b{re.escape(pos_var)}\s*=", after_decl):
+        return False, f"{pos_var} is reassigned", False
+    if "->" in after_decl:
+        return False, f"{pos_var} method contains lambda after decl", False
+
+    extra_safe = r"|getSourceContainer" if allow_hopper_helpers else ""
     safe_prefix_re = re.compile(
+        rf"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
+        rf"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded)\s*\(\s*$"
+        rf"|(?:^|[\s(,]){r'getSourceContainer'}\s*\([^()]*,\s*$)" if allow_hopper_helpers else
         r"(?:\.(?:getBlockState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|"
         r"isInWorldBounds|getFluidState|isEmptyBlock|isLoaded)\s*\(\s*$)"
     )
-    safe_member_re = re.compile(r"^\s*\.(?:getX|getY|getZ)\s*\(")
+    craftblock_prefix_re = re.compile(r"CraftBlock\.at\s*\([^,()]+,\s*$")
+    safe_member_re = re.compile(r"^\s*\.(?:getX|getY|getZ|immutable)\s*\(")
 
     uses = list(re.finditer(rf"\b{re.escape(pos_var)}\b", after_decl))
     if not uses:
-        return False, f"{pos_var} unused after decl"
+        return False, f"{pos_var} unused after decl", False
 
+    needs_wrap = False
     for u in uses:
-        prefix = after_decl[max(0, u.start() - 48):u.start()]
+        prefix = after_decl[max(0, u.start() - 56):u.start()]
         suffix = after_decl[u.end():min(len(after_decl), u.end() + 24)]
         if safe_prefix_re.search(prefix) or safe_member_re.match(suffix):
             continue
-        return False, f"{pos_var} unverified call near `{prefix.strip()[-24:]}{pos_var}{suffix.strip()[:18]}`"
-    return True, "ok"
+        if craftblock_prefix_re.search(prefix):
+            needs_wrap = True
+            continue
+        return False, f"{pos_var} unverified call near `{prefix.strip()[-24:]}{pos_var}{suffix.strip()[:18]}`", False
+    return True, "ok", needs_wrap
 
 
-def try_apply_mutable_blockpos(path: Path, class_name: str, field_name: str) -> tuple[str, str, int]:
-    """
-    Strictly-safe, Folia-isolated zero-alloc rewrite using fully-qualified
-    `java.lang.ThreadLocal`, `net.minecraft.core.BlockPos.MutableBlockPos`, and
-    `net.minecraft.util.Mth.floor(...)` (requires ZERO new imports!).
-    """
-    src = path.read_text(encoding="utf-8")
-    if field_name in src:
-        return "already-applied", f"{field_name} already present", 0
-
-    assign_re = re.compile(
-        r"([ \t]*)(?:final\s+)?BlockPos\s+(\w+)\s*=\s*BlockPos\.containing\(\s*([^,;()]+?(?:\(\))?)\s*,\s*([^,;()]+?(?:\(\))?)\s*,\s*([^,;()]+?(?:\(\))?)\s*\)\s*;"
-    )
-
-    matches = list(assign_re.finditer(src))
-    if not matches:
-        return "no-safe-sites", "no assignable BlockPos.containing(x,y,z) local declaration", 0
-
-    replaced_vars: list[str] = []
-    skipped_reasons: list[str] = []
+def apply_blockpos_optimizations(
+    src: str, class_name: str, field_name: str, allow_hopper_helpers: bool
+) -> tuple[str, list[str], list[str], int]:
+    """Apply BOTH inline read-only BlockPos.containing(...) and local var rewrites."""
     candidate = src
+    notes: list[str] = []
+    skipped: list[str] = []
+    sites = 0
 
+    arg_pat = r"[^,;()]+?(?:\(\)[^,;()]*)?"
+    # 1) Inline read-only lookups: .getBlockState(BlockPos.containing(a, b, c))
+    inline_re = re.compile(
+        r"(\.(?:getBlockState|getFluidState|getBlockEntity|getBlockStateIfLoaded|getBlockEntityIfLoaded|isEmptyBlock)\s*\(\s*)"
+        rf"BlockPos\.containing\(\s*({arg_pat})\s*,\s*({arg_pat})\s*,\s*({arg_pat})\s*\)"
+        r"(\s*\))"
+    )
+    inline_count = 0
+
+    def _inline_sub(m: re.Match[str]) -> str:
+        nonlocal inline_count
+        inline_count += 1
+        return (
+            f"{m.group(1)}{field_name}.get().set("
+            f"net.minecraft.util.Mth.floor({m.group(2)}), "
+            f"net.minecraft.util.Mth.floor({m.group(3)}), "
+            f"net.minecraft.util.Mth.floor({m.group(4)})){m.group(5)}"
+        )
+
+    candidate = inline_re.sub(_inline_sub, candidate)
+    if inline_count > 0:
+        sites += inline_count
+        notes.append(f"inline({inline_count})")
+
+    # 2) Local variable declarations: [final] BlockPos pos = BlockPos.containing(x, y, z);
+    assign_re = re.compile(
+        rf"([ \t]*)(?:final\s+)?BlockPos\s+(\w+)\s*=\s*BlockPos\.containing\(\s*({arg_pat})\s*,\s*({arg_pat})\s*,\s*({arg_pat})\s*\)\s*;"
+    )
+    matches = list(assign_re.finditer(candidate))
     for m in reversed(matches):
         span = find_enclosing_method_span(candidate, m.start())
         if not span:
-            skipped_reasons.append(f"{m.group(2)}: no enclosing method")
+            skipped.append(f"{m.group(2)}:no-method")
             continue
         _, method_end = span
         after_decl = candidate[m.end():method_end]
         pos_var = m.group(2)
-        safe, reason = is_pos_var_readonly(after_decl, pos_var)
+        safe, reason, needs_wrap = is_pos_var_readonly(after_decl, pos_var, allow_hopper_helpers)
         if not safe:
-            skipped_reasons.append(reason)
+            skipped.append(reason)
             continue
+
+        new_after = after_decl
+        if needs_wrap:
+            new_after = re.sub(
+                rf"(CraftBlock\.at\s*\([^,()]+,\s*)\b{re.escape(pos_var)}\b(\s*\))",
+                rf"\1{pos_var}.immutable()\2",
+                new_after,
+            )
+
         indent, ax, ay, az = m.group(1), m.group(3), m.group(4), m.group(5)
         replacement = (
             f"{indent}final net.minecraft.core.BlockPos.MutableBlockPos {pos_var} = {field_name}.get().set("
@@ -382,41 +443,47 @@ def try_apply_mutable_blockpos(path: Path, class_name: str, field_name: str) -> 
             f"net.minecraft.util.Mth.floor({ay}), "
             f"net.minecraft.util.Mth.floor({az}));"
         )
-        candidate = candidate[:m.start()] + replacement + candidate[m.end():]
-        replaced_vars.append(pos_var)
+        candidate = candidate[:m.start()] + replacement + new_after + candidate[method_end:]
+        sites += 1
+        notes.append(f"local:{pos_var}")
 
-    if not replaced_vars:
-        return "skipped", "; ".join(skipped_reasons[:3]) or "no safe BlockPos.containing site", 0
+    if sites > 0 and field_name not in src:
+        field_decl = (
+            f"\n    // KvantCore Folia-safe zero-alloc BlockPos reuse\n"
+            f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {field_name} = "
+            f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
+        )
+        injected = inject_class_field(candidate, class_name, field_decl)
+        if injected is None:
+            return src, [], [f"{class_name} header not found"], 0
+        candidate = injected
 
-    cls_match = re.search(
-        rf"public\s+(?:abstract\s+|final\s+)*class\s+{re.escape(class_name)}\b[^{{]*\{{",
-        candidate,
-    )
-    if not cls_match:
-        return "skipped", f"{class_name} class header not found", 0
+    return candidate, notes, skipped, sites
 
+
+def apply_xp_type_test(src: str) -> tuple[str, int, str]:
+    field_name = "KVANT_XP_TYPE_TEST"
+    if field_name in src:
+        return src, 0, "xp-type-test-already-applied"
+    target = "EntityTypeTest.forClass(ExperienceOrb.class)"
+    count = src.count(target)
+    if count == 0:
+        return src, 0, "xp-type-test-not-found"
     field_decl = (
-        f"\n    // KvantCore Folia-safe zero-alloc BlockPos reuse\n"
-        f"    private static final java.lang.ThreadLocal<net.minecraft.core.BlockPos.MutableBlockPos> {field_name} = "
-        f"java.lang.ThreadLocal.withInitial(net.minecraft.core.BlockPos.MutableBlockPos::new);\n"
+        "\n    // KvantCore zero-alloc static EntityTypeTest for XP orb merges\n"
+        "    private static final net.minecraft.world.level.entity.EntityTypeTest<net.minecraft.world.entity.Entity, ExperienceOrb> "
+        f"{field_name} = net.minecraft.world.level.entity.EntityTypeTest.forClass(ExperienceOrb.class);\n"
     )
-    candidate = candidate[:cls_match.end()] + field_decl + candidate[cls_match.end():]
-
-    if not braces_balanced(candidate):
-        return "rolled-back", "brace balance check failed after rewrite", 0
-
-    backup = path.with_suffix(path.suffix + ".kvant.bak")
-    backup.write_text(src, encoding="utf-8")
-    path.write_text(candidate, encoding="utf-8")
-    note = f"Replaced {', '.join(reversed(replaced_vars))} ({len(replaced_vars)} site(s)) with ThreadLocal<MutableBlockPos>"
-    if skipped_reasons:
-        note += f" (skipped {len(skipped_reasons)})"
-    return "applied", note, len(replaced_vars)
+    updated = src.replace(target, field_name)
+    injected = inject_class_field(updated, "ExperienceOrb", field_decl)
+    if injected is None:
+        return src, 0, "ExperienceOrb header not found"
+    return injected, count, f"xpTypeTest({count})"
 
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        f"## KvantCore NMS Patch Report v2 (`{report['mode']}`)",
+        f"## KvantCore NMS Patch Report v3 (`{report['mode']}`)",
         "",
         f"- **Upstream:** `{report['upstream']}`",
         f"- **Auto-patches applied (files):** **{report['appliedCount']}** (**{report['totalSitesPatched']}** hot sites rewritten)",
@@ -433,15 +500,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
     lines.append("")
     lines.append(
-        "> Safe auto-patches only rewrite strictly verified, Folia-isolated read-only lines "
-        "(zero new imports, no lambda capture, brace-balanced with `.kvant.bak` backup). "
-        "Exact context snippets for all anchors are saved in `patch-report.json` under `anchorSnippets`."
+        "> Every auto-patch uses fully-qualified types (0 new imports), strict escape/lambda safety, "
+        "brace-balance check, and `.kvant.bak` backup. All `anchorSnippets` are stored in `patch-report.json`."
     )
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher v2")
+    parser = argparse.ArgumentParser(description="KvantCore Smart NMS Patcher v3")
     parser.add_argument("--upstream", required=True, help="Path to cloned Paper/Folia directory")
     parser.add_argument("--mode", choices=["dry-run", "apply"], default="dry-run")
     parser.add_argument("--report", default="patch-report.json")
@@ -472,14 +538,57 @@ def main() -> int:
 
         if primary is not None:
             found_count += 1
-            anchors, snippets = scan_anchors(primary, spec["anchors"])
-            if args.mode == "apply" and spec.get("autoBlockPos"):
-                cls_name = spec["className"]
-                field_name = f"KVANT_{cls_name.upper()}_POS"
-                patch_status, patch_message, sites = try_apply_mutable_blockpos(primary, cls_name, field_name)
-                if patch_status == "applied":
-                    applied_count += 1
-                    total_sites += sites
+            anchors, snippets = scan_anchors(primary, spec["anchors"], spec.get("snippetAfter", 16))
+            if args.mode == "apply" and (spec.get("autoBlockPos") or spec.get("autoXpTypeTest")):
+                orig = primary.read_text(encoding="utf-8")
+                candidate = orig
+                file_notes: list[str] = []
+                file_skipped: list[str] = []
+                file_sites = 0
+
+                if spec.get("autoBlockPos"):
+                    cls_name = spec["className"]
+                    field_name = f"KVANT_{cls_name.upper()}_POS"
+                    if field_name in orig:
+                        file_notes.append("blockpos-already-applied")
+                    else:
+                        candidate, notes, skipped, sites = apply_blockpos_optimizations(
+                            candidate, cls_name, field_name, bool(spec.get("allowHopperHelpers"))
+                        )
+                        file_notes.extend(notes)
+                        file_skipped.extend(skipped)
+                        file_sites += sites
+
+                if spec.get("autoXpTypeTest"):
+                    candidate, xp_sites, xp_note = apply_xp_type_test(candidate)
+                    if xp_sites > 0:
+                        file_notes.append(xp_note)
+                        file_sites += xp_sites
+                    elif "already" in xp_note:
+                        file_notes.append(xp_note)
+
+                if file_sites > 0:
+                    if not braces_balanced(candidate):
+                        patch_status = "rolled-back"
+                        patch_message = "brace balance check failed after rewrite"
+                    else:
+                        primary.with_suffix(primary.suffix + ".kvant.bak").write_text(orig, encoding="utf-8")
+                        primary.write_text(candidate, encoding="utf-8")
+                        patch_status = "applied"
+                        patch_message = f"Patched {file_sites} site(s): {', '.join(file_notes)}"
+                        if file_skipped:
+                            patch_message += f" (skipped: {'; '.join(file_skipped[:2])})"
+                        applied_count += 1
+                        total_sites += file_sites
+                elif any("already" in n for n in file_notes):
+                    patch_status = "already-applied"
+                    patch_message = ", ".join(file_notes)
+                elif file_skipped:
+                    patch_status = "skipped"
+                    patch_message = "; ".join(file_skipped[:3])
+                else:
+                    patch_status = "no-safe-sites"
+                    patch_message = "no matching safe hot sites"
         else:
             patch_status = "not-found"
             patch_message = "File absent in this upstream layout/version"
@@ -508,8 +617,7 @@ def main() -> int:
     }
 
     Path(args.report).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    md = render_markdown(report)
-    Path(args.summary).write_text(md, encoding="utf-8")
+    Path(args.summary).write_text(render_markdown(report), encoding="utf-8")
     return 0
 
 

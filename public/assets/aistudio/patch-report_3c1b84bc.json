@@ -1,0 +1,359 @@
+{
+  "upstream": "upstream",
+  "mode": "apply",
+  "appliedCount": 0,
+  "totalSitesPatched": 0,
+  "foundCount": 12,
+  "targets": [
+    {
+      "id": "shared-chunk-cache",
+      "patch": "0001-shared-encoded-chunk-cache.patch",
+      "filename": "PlayerChunkSender.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/server/network/PlayerChunkSender.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/server/network/PlayerChunkSender.java"
+      ],
+      "anchors": {
+        "\\bsendChunk\\s*\\(": [
+          70,
+          81
+        ],
+        "\\bClientboundLevelChunkWithLightPacket\\b": [
+          14,
+          84
+        ]
+      },
+      "anchorSnippets": {
+        "L70": "66:                         this.unacknowledgedBatches++;\n67:                         serverGamePacketListenerImpl.send(ClientboundChunkBatchStartPacket.INSTANCE);\n68: \n69:                         for (LevelChunk levelChunk : list) {\n70:                             sendChunk(serverGamePacketListenerImpl, serverLevel, levelChunk);\n71:                         }\n72: \n73:                         serverGamePacketListenerImpl.send(new ClientboundChunkBatchFinishedPacket(list.size()));\n74:                         this.batchQuota = this.batchQuota - list.size();\n75:                     }\n76:                 }\n77:             }\n78:         }\n79:     }\n80: \n81:     public static void sendChunk(ServerGamePacketListenerImpl packetListener, ServerLevel level, LevelChunk chunk) { // Paper - rewrite chunk system - public\n82:         // Paper start - Anti-Xray",
+        "L14": "10: import net.minecraft.SharedConstants;\n11: import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;\n12: import net.minecraft.network.protocol.game.ClientboundChunkBatchStartPacket;\n13: import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;\n14: import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;\n15: import net.minecraft.server.level.ChunkMap;\n16: import net.minecraft.server.level.ServerLevel;\n17: import net.minecraft.server.level.ServerPlayer;\n18: import net.minecraft.util.Mth;\n19: import net.minecraft.world.level.ChunkPos;\n20: import net.minecraft.world.level.chunk.LevelChunk;\n21: import org.slf4j.Logger;\n22: \n23: public class PlayerChunkSender {\n24:     private static final Logger LOGGER = LogUtils.getLogger();\n25:     public static final float MIN_CHUNKS_PER_TICK = 0.01F;\n26:     public static final float MAX_CHUNKS_PER_TICK = 64.0F;"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0001-shared-encoded-chunk-cache.patch"
+    },
+    {
+      "id": "zero-alloc-hopper",
+      "patch": "0002-zero-alloc-hopper-and-redstone.patch",
+      "filename": "HopperBlockEntity.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/level/block/entity/HopperBlockEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/level/block/entity/HopperBlockEntity.java"
+      ],
+      "anchors": {
+        "\\bgetContainerAt\\s*\\(": [
+          750,
+          766,
+          786,
+          787,
+          790,
+          792,
+          794
+        ],
+        "BlockPos\\.containing\\s*\\(": [
+          545,
+          769
+        ],
+        "\\bpushItemsTick\\s*\\(": [
+          141
+        ]
+      },
+      "anchorSnippets": {
+        "L750": "746: \n747:     private static @Nullable Container getAttachedContainer(Level level, BlockPos pos, HopperBlockEntity blockEntity) {\n748:         // Paper start\n749:         BlockPos searchPosition = pos.relative(blockEntity.facing);\n750:         Container inventory = getContainerAt(level, searchPosition);\n751:         if (org.bukkit.event.inventory.HopperInventorySearchEvent.getHandlerList().getRegisteredListeners().length == 0) return inventory;\n752: \n753:         org.bukkit.craftbukkit.block.CraftBlock hopper = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);\n754:         org.bukkit.craftbukkit.block.CraftBlock searchBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, searchPosition);\n755:         return HopperBlockEntity.runHopperInventorySearchEvent(\n756:             inventory,\n757:             hopper,\n758:             searchBlock,\n759:             org.bukkit.event.inventory.HopperInventorySearchEvent.ContainerType.DESTINATION\n760:         );\n761:         // Paper end\n762:     }",
+        "L545": "541:     }\n542: \n543:     public static boolean suckInItems(Level level, Hopper hopper) {\n544:         io.papermc.paper.threadedregions.RegionizedWorldData worldData = io.papermc.paper.threadedregions.TickRegionScheduler.getCurrentRegionizedWorldData(); // Folia - region threading\n545:         BlockPos blockPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0, hopper.getLevelZ());\n546:         BlockState blockState = level.getBlockState(blockPos);\n547:         Container sourceContainer = getSourceContainer(level, hopper, blockPos, blockState);\n548:         if (sourceContainer != null) {\n549:             Direction direction = Direction.DOWN;\n550:             worldData.skipPullModeEventFire = worldData.skipHopperEvents; // Paper - Perf: Optimize Hoppers // Folia - region threading\n551: \n552:             for (int i : getSlots(sourceContainer, direction)) {\n553:                 if (tryTakeInItemFromSlot(hopper, sourceContainer, i, direction, level)) { // Spigot\n554:                     return true;\n555:                 }\n556:             }\n557: ",
+        "L141": "137:     protected Component getDefaultName() {\n138:         return DEFAULT_NAME;\n139:     }\n140: \n141:     public static void pushItemsTick(Level level, BlockPos pos, BlockState state, HopperBlockEntity blockEntity) {\n142:         blockEntity.cooldownTime--;\n143:         blockEntity.tickedGameTime = level.getRedstoneGameTime(); // Folia - region threading\n144:         if (!blockEntity.isOnCooldown()) {\n145:             blockEntity.setCooldown(0);\n146:             // Spigot start\n147:             boolean result = tryMoveItems(level, pos, state, blockEntity, () -> {\n148:                 return suckInItems(level, blockEntity);\n149:             });\n150:             if (!result && blockEntity.level.spigotConfig.hopperCheck > 1) {\n151:                 blockEntity.setCooldown(blockEntity.level.spigotConfig.hopperCheck);\n152:             }\n153:             // Spigot end"
+      },
+      "patchStatus": "skipped",
+      "patchMessage": "hopperPos unverified call near `ock.CraftBlock.at(level,hopperPos);\n        org.buk`"
+    },
+    {
+      "id": "redstone-evaluator",
+      "patch": "0002-zero-alloc-hopper-and-redstone.patch",
+      "filename": "ExperimentalRedstoneWireEvaluator.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java"
+      ],
+      "anchors": {
+        "\\bupdatePowerStrength\\s*\\(": [
+          31
+        ],
+        "HashSet<BlockPos>|ObjectLinkedOpenHashSet|ArrayDeque": [
+          7,
+          22,
+          23
+        ]
+      },
+      "anchorSnippets": {
+        "L31": "27:         super(wireBlock);\n28:     }\n29: \n30:     @Override\n31:     public void updatePowerStrength(Level level, BlockPos pos, BlockState state, @Nullable Orientation orientation, boolean updateShape) {\n32:         Orientation initialOrientation = getInitialOrientation(level, orientation);\n33:         this.calculateCurrentChanges(level, pos, initialOrientation);\n34:         ObjectIterator<Entry<BlockPos>> objectIterator = this.updatedWires.object2IntEntrySet().iterator();\n35: \n36:         for (boolean flag = true; objectIterator.hasNext(); flag = false) {\n37:             Entry<BlockPos> entry = objectIterator.next();\n38:             BlockPos blockPos = entry.getKey();\n39:             int intValue = entry.getIntValue();\n40:             int i = unpackPower(intValue);\n41:             BlockState blockState = level.getBlockState(blockPos);\n42:             // CraftBukkit start\n43:             int oldPower = blockState.getValue(RedStoneWireBlock.POWER); // Paper - Call BlockRedstoneEvent properly; get the previous power from the right state",
+        "L7": "3: import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;\n4: import it.unimi.dsi.fastutil.objects.Object2IntMap;\n5: import it.unimi.dsi.fastutil.objects.ObjectIterator;\n6: import it.unimi.dsi.fastutil.objects.Object2IntMap.Entry;\n7: import java.util.ArrayDeque;\n8: import java.util.Deque;\n9: import net.minecraft.core.BlockPos;\n10: import net.minecraft.core.Direction;\n11: import net.minecraft.server.level.ServerLevel;\n12: import net.minecraft.util.debug.DebugSubscriptions;\n13: import net.minecraft.world.level.Level;\n14: import net.minecraft.world.level.block.Block;\n15: import net.minecraft.world.level.block.RedStoneWireBlock;\n16: import net.minecraft.world.level.block.state.BlockState;\n17: import net.minecraft.world.level.block.state.properties.EnumProperty;\n18: import net.minecraft.world.level.block.state.properties.RedstoneSide;\n19: import org.jspecify.annotations.Nullable;"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0002-zero-alloc-hopper-and-redstone.patch"
+    },
+    {
+      "id": "delta-entity-tracker",
+      "patch": "0003-delta-entity-tracker.patch",
+      "filename": "ServerEntity.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/server/level/ServerEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/server/level/ServerEntity.java"
+      ],
+      "anchors": {
+        "\\bsendChanges\\s*\\(": [
+          97
+        ],
+        "ClientboundMoveEntityPacket": [
+          18,
+          145,
+          186,
+          189,
+          193
+        ],
+        "sendToTrackingPlayers|broadcastAndSend|broadcast\\s*\\(": [
+          107,
+          145,
+          205,
+          214,
+          220,
+          238,
+          268,
+          282,
+          294,
+          396,
+          407,
+          415
+        ]
+      },
+      "anchorSnippets": {
+        "L97": "93:         this.forceStateResync = true;\n94:     }\n95:     // Paper end - fix desync when a player is added to the tracker\n96: \n97:     public void sendChanges() {\n98:         // Paper start - optimise collisions\n99:         if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)this.entity).moonrise$isHardColliding()) {\n100:             this.teleportDelay = 9999;\n101:         }\n102:         // Paper end - optimise collisions\n103:         this.entity.updateDataBeforeSync();\n104:         List<Entity> passengers = this.entity.getPassengers();\n105:         if (!passengers.equals(this.lastPassengers)) {\n106:             this.synchronizer\n107:                 .sendToTrackingPlayersFiltered(\n108:                     new ClientboundSetPassengersPacket(this.entity),\n109:                     serverPlayer1 -> passengers.contains(serverPlayer1) == this.lastPassengers.contains(serverPlayer1)",
+        "L18": "14: import net.minecraft.network.protocol.Packet;\n15: import net.minecraft.network.protocol.game.ClientGamePacketListener;\n16: import net.minecraft.network.protocol.game.ClientboundBundlePacket;\n17: import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;\n18: import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;\n19: import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;\n20: import net.minecraft.network.protocol.game.ClientboundProjectilePowerPacket;\n21: import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;\n22: import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;\n23: import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;\n24: import net.minecraft.network.protocol.game.ClientboundSetEntityLinkPacket;\n25: import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;\n26: import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;\n27: import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;\n28: import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;\n29: import net.minecraft.network.protocol.game.VecDeltaCodec;\n30: import net.minecraft.network.syncher.SynchedEntityData;",
+        "L107": "103:         this.entity.updateDataBeforeSync();\n104:         List<Entity> passengers = this.entity.getPassengers();\n105:         if (!passengers.equals(this.lastPassengers)) {\n106:             this.synchronizer\n107:                 .sendToTrackingPlayersFiltered(\n108:                     new ClientboundSetPassengersPacket(this.entity),\n109:                     serverPlayer1 -> passengers.contains(serverPlayer1) == this.lastPassengers.contains(serverPlayer1)\n110:                 );\n111:             // Paper start - Allow riding players\n112:             if (this.entity instanceof ServerPlayer player) {\n113:                 player.connection.send(new ClientboundSetPassengersPacket(this.entity));\n114:             }\n115:             // Paper end - Allow riding players\n116:             this.lastPassengers = passengers;\n117:         }\n118: \n119:         if (!this.trackedPlayers.isEmpty() && this.entity instanceof ItemFrame itemFrame /*&& this.tickCount % 10 == 0*/) { // CraftBukkit - moved tickCount below // Paper - Perf: Only tick item frames if players can see it"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0003-delta-entity-tracker.patch"
+    },
+    {
+      "id": "netty-batch-flush",
+      "patch": "0004-netty-batch-flush.patch",
+      "filename": "Connection.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/network/Connection.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/network/Connection.java",
+        "folia-server/src/minecraft/java/net/minecraft/server/jsonrpc/Connection.java"
+      ],
+      "anchors": {
+        "\\bdoSendPacket\\s*\\(": [
+          486,
+          488,
+          492
+        ],
+        "\\bflushQueue\\s*\\(": [
+          468,
+          475,
+          479,
+          528,
+          541,
+          604,
+          607
+        ],
+        "\\.writeAndFlush\\s*\\(": [
+          366,
+          382,
+          503,
+          506
+        ]
+      },
+      "anchorSnippets": {
+        "L486": "482: \n483:     private void sendPacket(Packet<?> packet, @Nullable ChannelFutureListener sendListener, boolean flush) {\n484:         this.sentPackets++;\n485:         if (this.channel.eventLoop().inEventLoop()) {\n486:             this.doSendPacket(packet, sendListener, flush);\n487:         } else {\n488:             this.channel.eventLoop().execute(() -> this.doSendPacket(packet, sendListener, flush));\n489:         }\n490:     }\n491: \n492:     private void doSendPacket(Packet<?> packet, @Nullable ChannelFutureListener sendListener, boolean flush) {\n493:         // Paper start - Optimize network\n494:         final net.minecraft.server.level.ServerPlayer player = this.getPlayer();\n495:         if (!this.isConnected()) {\n496:             packet.onPacketDispatchFinish(player, null);\n497:             return;\n498:         }",
+        "L468": "464: \n465:                 this.pendingActions.addAll(actions);\n466:             }\n467: \n468:             this.flushQueue();\n469:             // Paper end - Optimize network\n470:         }\n471:     }\n472: \n473:     public void runOnceConnected(Consumer<Connection> action) {\n474:         if (false && this.isConnected()) { // Folia - region threading - connection fixes\n475:             this.flushQueue();\n476:             action.accept(this);\n477:         } else {\n478:             this.pendingActions.add(new WrappedConsumer(action)); // Paper - Optimize network\n479:             this.flushQueue(); // Folia - region threading - connection fixes\n480:         }",
+        "L366": "362:                 PacketBundlePacker packetBundlePacker = new PacketBundlePacker(bundlerInfo);\n363:                 inboundConfigurationTask = inboundConfigurationTask.andThen(ctx -> ctx.pipeline().addAfter(\"decoder\", \"bundler\", packetBundlePacker));\n364:             }\n365: \n366:             syncAfterConfigurationChange(this.channel.writeAndFlush(inboundConfigurationTask));\n367:         }\n368:     }\n369: \n370:     public void setupOutboundProtocol(ProtocolInfo<?> protocolInfo) {\n371:         if (protocolInfo.flow() != this.getSending()) {\n372:             throw new IllegalStateException(\"Invalid outbound protocol: \" + protocolInfo.id());\n373:         } else {\n374:             UnconfiguredPipelineHandler.OutboundConfigurationTask outboundConfigurationTask = UnconfiguredPipelineHandler.setupOutboundProtocol(protocolInfo);\n375:             BundlerInfo bundlerInfo = protocolInfo.bundlerInfo();\n376:             if (bundlerInfo != null) {\n377:                 PacketBundleUnpacker packetBundleUnpacker = new PacketBundleUnpacker(bundlerInfo);\n378:                 outboundConfigurationTask = outboundConfigurationTask.andThen(ctx -> ctx.pipeline().addAfter(\"encoder\", \"unbundler\", packetBundleUnpacker));"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0004-netty-batch-flush.patch"
+    },
+    {
+      "id": "flat-poi-cache",
+      "patch": "0005-flat-poi-cache.patch",
+      "filename": "PoiManager.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiManager.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiManager.java"
+      ],
+      "anchors": {
+        "\\bfindClosest\\s*\\(": [
+          267,
+          284
+        ],
+        "\\bgetInRange\\s*\\(": [
+          208,
+          223,
+          240,
+          246
+        ]
+      },
+      "anchorSnippets": {
+        "L267": "263:         return Optional.ofNullable(ret);\n264:         // Paper end\n265:     }\n266: \n267:     public Optional<BlockPos> findClosest(Predicate<Holder<PoiType>> typePredicate, BlockPos pos, int distance, PoiManager.Occupancy status) {\n268:         // Paper start - re-route to faster logic\n269:         BlockPos closestPos = io.papermc.paper.util.PoiAccess.findClosestPoiDataPosition(this, typePredicate, null, pos, distance, distance * distance, status, false);\n270:         return Optional.ofNullable(closestPos);\n271:         // Paper end - re-route to faster logic\n272:     }\n273: \n274:     public Optional<Pair<Holder<PoiType>, BlockPos>> findClosestWithType(\n275:         Predicate<Holder<PoiType>> typePredicate, BlockPos pos, int distance, PoiManager.Occupancy status\n276:     ) {\n277:         // Paper start - re-route to faster logic\n278:         return Optional.ofNullable(io.papermc.paper.util.PoiAccess.findClosestPoiDataTypeAndPosition(\n279:             this, typePredicate, null, pos, distance, distance * distance, status, false",
+        "L208": "204:         this.getOrLoad(SectionPos.asLong(pos)).ifPresent(section -> section.remove(pos));\n205:     }\n206: \n207:     public long getCountInRange(Predicate<Holder<PoiType>> typePredicate, BlockPos pos, int distance, PoiManager.Occupancy status) {\n208:         return this.getInRange(typePredicate, pos, distance, status).count();\n209:     }\n210: \n211:     public boolean existsAtPosition(ResourceKey<PoiType> poiType, BlockPos pos) {\n212:         return this.exists(pos, holder -> holder.is(poiType));\n213:     }\n214: \n215:     public Stream<PoiRecord> getInSquare(Predicate<Holder<PoiType>> typePredicate, BlockPos pos, int distance, PoiManager.Occupancy status) {\n216:         int i = Math.floorDiv(distance, 16) + 1;\n217:         return ChunkPos.rangeClosed(new ChunkPos(pos), i).flatMap(chunkPos -> this.getInChunk(typePredicate, chunkPos, status)).filter(poiRecord -> {\n218:             BlockPos pos1 = poiRecord.getPos();\n219:             return Math.abs(pos1.getX() - pos.getX()) <= distance && Math.abs(pos1.getZ() - pos.getZ()) <= distance;\n220:         });"
+      },
+      "patchStatus": "no-safe-sites",
+      "patchMessage": "no assignable BlockPos.containing(x,y,z) local declaration"
+    },
+    {
+      "id": "flat-poi-section",
+      "patch": "0005-flat-poi-cache.patch",
+      "filename": "PoiSection.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiSection.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/ai/village/poi/PoiSection.java"
+      ],
+      "anchors": {
+        "\\brecords\\b": [
+          30,
+          40,
+          53,
+          56,
+          60,
+          87,
+          96,
+          102,
+          119,
+          138,
+          147,
+          160
+        ],
+        "\\bgetRecords\\s*\\(": [
+          63
+        ]
+      },
+      "anchorSnippets": {
+        "L30": "26: import org.slf4j.Logger;\n27: \n28: public class PoiSection implements ca.spottedleaf.moonrise.patches.chunk_system.level.poi.ChunkSystemPoiSection { // Paper - rewrite chunk system\n29:     private static final Logger LOGGER = LogUtils.getLogger();\n30:     private final Short2ObjectMap<PoiRecord> records = new Short2ObjectOpenHashMap<>();\n31:     private final Map<Holder<PoiType>, Set<PoiRecord>> byType = Maps.newHashMap(); public final Map<Holder<PoiType>, Set<PoiRecord>> getData() { return this.byType; } // Paper - public accessor\n32:     private final Runnable setDirty;\n33:     private boolean isValid;\n34: \n35:     // Paper start - rewrite chunk system\n36:     private final Optional<PoiSection> noAllocOptional = Optional.of((PoiSection)(Object)this);\n37: \n38:     @Override\n39:     public final boolean moonrise$isEmpty() {\n40:         return this.isValid && this.records.isEmpty() && this.byType.isEmpty();\n41:     }\n42: ",
+        "L63": "59:     public PoiSection.Packed pack() {\n60:         return new PoiSection.Packed(this.isValid, this.records.values().stream().map(PoiRecord::pack).toList());\n61:     }\n62: \n63:     public Stream<PoiRecord> getRecords(Predicate<Holder<PoiType>> typePredicate, PoiManager.Occupancy status) {\n64:         return this.byType\n65:             .entrySet()\n66:             .stream()\n67:             .filter(entry -> typePredicate.test(entry.getKey()))\n68:             .flatMap(entry -> entry.getValue().stream())\n69:             .filter(status.getTest());\n70:     }\n71: \n72:     public @Nullable PoiRecord add(BlockPos pos, Holder<PoiType> poiType) {\n73:         PoiRecord poiRecord = new PoiRecord(pos, poiType, this.setDirty);\n74:         if (this.add(poiRecord)) {\n75:             LOGGER.debug(\"Added POI of type {} @ {}\", poiType.getRegisteredName(), pos);"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0005-flat-poi-cache.patch"
+    },
+    {
+      "id": "zero-alloc-fluid",
+      "patch": "0006-zero-alloc-blockpos-hotpaths.patch",
+      "filename": "FlowingFluid.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/level/material/FlowingFluid.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/level/material/FlowingFluid.java"
+      ],
+      "anchors": {
+        "\\bspread\\s*\\(": [
+          155,
+          509
+        ],
+        "BlockPos\\.containing\\s*\\(": []
+      },
+      "anchorSnippets": {
+        "L155": "151:         return !fluidState.getType().isSame(this)\n152:             && (side == Direction.UP || !(blockState.getBlock() instanceof IceBlock) && blockState.isFaceSturdy(level, neighborPos, side));\n153:     }\n154: \n155:     protected void spread(ServerLevel level, BlockPos pos, BlockState state, FluidState fluidState) {\n156:         if (!fluidState.isEmpty()) {\n157:             BlockPos blockPos = pos.below();\n158:             BlockState blockState = level.getBlockState(blockPos);\n159:             FluidState fluidState1 = blockState.getFluidState();\n160:             if (this.canMaybePassThrough(level, pos, state, Direction.DOWN, blockPos, blockState, fluidState1)) {\n161:                 FluidState newLiquid = this.getNewLiquid(level, blockPos, blockState);\n162:                 Fluid type = newLiquid.getType();\n163:                 if (fluidState1.canBeReplacedWith(level, blockPos, type, Direction.DOWN) && canHoldSpecificFluid(level, blockPos, blockState, type)) {\n164:                     // CraftBukkit start\n165:                     org.bukkit.block.Block source = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);\n166:                     org.bukkit.event.block.BlockFromToEvent event = new org.bukkit.event.block.BlockFromToEvent(source, org.bukkit.block.BlockFace.DOWN);\n167:                     level.getCraftServer().getPluginManager().callEvent(event);"
+      },
+      "patchStatus": "no-safe-sites",
+      "patchMessage": "no assignable BlockPos.containing(x,y,z) local declaration"
+    },
+    {
+      "id": "stream-free-collision",
+      "patch": "0007-stream-free-entity-collision.patch",
+      "filename": "LivingEntity.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/entity/LivingEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/LivingEntity.java",
+        "paper-api/src/main/java/org/bukkit/entity/LivingEntity.java"
+      ],
+      "anchors": {
+        "\\bpushEntities\\s*\\(": [
+          3764,
+          3841
+        ],
+        "BlockPos\\.containing\\s*\\(": [
+          476,
+          4461
+        ]
+      },
+      "anchorSnippets": {
+        "L3764": "3760:             this.autoSpinAttackTicks--;\n3761:             this.checkAutoSpinAttack(boundingBox, this.getBoundingBox());\n3762:         }\n3763: \n3764:         this.pushEntities();\n3765:         profilerFiller.pop();\n3766:         // Paper start - Add EntityMoveEvent\n3767:         if (((ServerLevel) this.level()).getCurrentWorldData().hasEntityMoveEvent && !(this instanceof Player)) { // Folia - region threading\n3768:             if (this.xo != this.getX() || this.yo != this.getY() || this.zo != this.getZ() || this.yRotO != this.getYRot() || this.xRotO != this.getXRot()) {\n3769:                 Location from = new Location(this.level().getWorld(), this.xo, this.yo, this.zo, this.yRotO, this.xRotO);\n3770:                 Location to = new Location(this.level().getWorld(), this.getX(), this.getY(), this.getZ(), this.getYRot(), this.getXRot());\n3771:                 io.papermc.paper.event.entity.EntityMoveEvent event = new io.papermc.paper.event.entity.EntityMoveEvent(this.getBukkitLivingEntity(), from, to.clone());\n3772:                 if (!event.callEvent()) {\n3773:                     this.absSnapTo(from.getX(), from.getY(), from.getZ(), from.getYaw(), from.getPitch());\n3774:                 } else if (!to.equals(event.getTo())) {\n3775:                     this.absSnapTo(event.getTo().getX(), event.getTo().getY(), event.getTo().getZ(), event.getTo().getYaw(), event.getTo().getPitch());\n3776:                 }",
+        "L476": "472:                 }\n473:             }\n474: \n475:             if (this.isEyeInFluid(FluidTags.WATER)\n476:                 && !serverLevel1.getBlockState(BlockPos.containing(this.getX(), this.getEyeY(), this.getZ())).is(Blocks.BUBBLE_COLUMN)) {\n477:                 boolean flag1 = !this.canBreatheUnderwater()\n478:                     && !MobEffectUtil.hasWaterBreathing(this)\n479:                     && (!flag || !((Player)this).getAbilities().invulnerable);\n480:                 if (flag1) {\n481:                     this.setAirSupply(this.decreaseAirSupply(this.getAirSupply()));\n482:                     if (this.shouldTakeDrowningDamage()) {\n483:                         this.setAirSupply(0);\n484:                         serverLevel1.broadcastEntityEvent(this, EntityEvent.DROWN_PARTICLES);\n485:                         this.hurtServer(serverLevel1, this.damageSources().drown(), 2.0F);\n486:                     }\n487:                 } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {\n488:                     this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));"
+      },
+      "patchStatus": "skipped",
+      "patchMessage": "blockPos is reassigned"
+    },
+    {
+      "id": "chunk-tick-hotpath",
+      "patch": "0008-fast-math-and-chunk-tick.patch",
+      "filename": "ServerChunkCache.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/server/level/ServerChunkCache.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/server/level/ServerChunkCache.java"
+      ],
+      "anchors": {
+        "\\btickChunks\\s*\\(": [
+          500,
+          511,
+          522,
+          548
+        ],
+        "\\bbroadcastChangedChunks\\s*\\(": [
+          527,
+          533
+        ]
+      },
+      "anchorSnippets": {
+        "L500": "496:             foliaProfiler.startTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.PLAYER_CHUNK_LOADER_TICK); try { // Folia - profiler\n497:             ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system\n498:             } finally { foliaProfiler.stopTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.PLAYER_CHUNK_LOADER_TICK); } // Folia - profiler\n499:             foliaProfiler.startTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.CHUNK_TICK); try { // Folia - profiler\n500:             this.tickChunks();\n501:             } finally { foliaProfiler.stopTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.CHUNK_TICK); } // Folia - profiler\n502:             this.chunkMap.tick();\n503:         }\n504: \n505:         profilerFiller.popPush(\"unload\");\n506:         this.chunkMap.tick(hasTimeLeft);\n507:         profilerFiller.pop();\n508:         this.clearCache();\n509:     }\n510: \n511:     private void tickChunks() {\n512:         io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData = this.level.getCurrentWorldData(); // Folia - region threading",
+        "L527": "523:                 profilerFiller.pop();\n524:             }\n525: \n526:             foliaProfiler.startTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.BROADCAST_BLOCK_CHANGES); try { // Folia - profiler\n527:             this.broadcastChangedChunks(profilerFiller);\n528:             } finally { foliaProfiler.stopTimer(ca.spottedleaf.leafprofiler.LProfilerRegistry.BROADCAST_BLOCK_CHANGES); } // Folia - profiler\n529:             profilerFiller.pop();\n530:         }\n531:     }\n532: \n533:     private void broadcastChangedChunks(ProfilerFiller profiler) {\n534:         io.papermc.paper.threadedregions.RegionizedWorldData regionizedWorldData = this.level.getCurrentWorldData(); // Folia - region threading\n535:         profiler.push(\"broadcast\");\n536: \n537:         for (ChunkHolder chunkHolder : regionizedWorldData.chunkHoldersToBroadcast) { // Folia - region threading - note: do not need to thread check, as getChunkToSend is only non-null when the chunkholder is loaded\n538:             LevelChunk tickingChunk = chunkHolder.getChunkToSend(); // Paper - rewrite chunk system\n539:             if (tickingChunk != null) {"
+      },
+      "patchStatus": "audit-only",
+      "patchMessage": "See fork-source/patches/0008-fast-math-and-chunk-tick.patch"
+    },
+    {
+      "id": "zero-alloc-item-xp-merge",
+      "patch": "0009-zero-alloc-inventory-and-xp.patch",
+      "filename": "ExperienceOrb.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/entity/ExperienceOrb.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/ExperienceOrb.java",
+        "paper-api/src/main/java/org/bukkit/entity/ExperienceOrb.java"
+      ],
+      "anchors": {
+        "\\bscanForEntities\\s*\\(": [],
+        "\\btryMergeToExisting\\s*\\(": [
+          265,
+          271
+        ],
+        "BlockPos\\.containing\\s*\\(": []
+      },
+      "anchorSnippets": {
+        "L265": "261:     // Paper end - add reason to orbs\n262:         while (amount > 0) {\n263:             int experienceValue = getExperienceValue(amount);\n264:             amount -= experienceValue;\n265:             if (!tryMergeToExisting(level, pos, experienceValue)) {\n266:                 level.addFreshEntity(new ExperienceOrb(level, pos, direction, experienceValue, reason, triggerId, sourceId)); // Paper - add reason to orbs\n267:             }\n268:         }\n269:     }\n270: \n271:     private static boolean tryMergeToExisting(ServerLevel level, Vec3 pos, int amount) {\n272:         // Paper - TODO some other event for this kind of merge\n273:         AABB aabb = AABB.ofSize(pos, 1.0, 1.0, 1.0);\n274:         int randomInt = level.getRandom().nextInt(io.papermc.paper.configuration.GlobalConfiguration.get().misc.xpOrbGroupsPerArea.or(ORB_GROUPS_PER_AREA)); // Paper - Configure how many orb groups per area\n275:         List<ExperienceOrb> entities = level.getEntities(\n276:             EntityTypeTest.forClass(ExperienceOrb.class), aabb, experienceOrb1 -> canMerge(experienceOrb1, randomInt, amount)\n277:         );"
+      },
+      "patchStatus": "no-safe-sites",
+      "patchMessage": "no assignable BlockPos.containing(x,y,z) local declaration"
+    },
+    {
+      "id": "zero-alloc-item-merge",
+      "patch": "0009-zero-alloc-inventory-and-xp.patch",
+      "filename": "ItemEntity.java",
+      "primaryFile": "folia-server/src/minecraft/java/net/minecraft/world/entity/item/ItemEntity.java",
+      "files": [
+        "folia-server/src/minecraft/java/net/minecraft/world/entity/item/ItemEntity.java"
+      ],
+      "anchors": {
+        "\\bmergeWithNeighbours\\s*\\(": [
+          200,
+          245,
+          499
+        ],
+        "\\btryToMerge\\s*\\(": [
+          259,
+          273
+        ],
+        "BlockPos\\.containing\\s*\\(": []
+      },
+      "anchorSnippets": {
+        "L200": "196:                 || Mth.floor(this.yo) != Mth.floor(this.getY())\n197:                 || Mth.floor(this.zo) != Mth.floor(this.getZ());\n198:             int i = flag ? 2 : 40;\n199:             if (this.tickCount % i == 0 && !this.level().isClientSide() && this.isMergable()) {\n200:                 this.mergeWithNeighbours();\n201:             }\n202: \n203:             if (this.age != -32768) {\n204:                 this.age++;\n205:             }\n206: \n207:             this.needsSync = this.needsSync | this.updateInWaterStateAndDoFluidPushing();\n208:             if (!this.level().isClientSide()) {\n209:                 double d = this.getDeltaMovement().subtract(deltaMovement).lengthSqr();\n210:                 if (d > 0.01) {\n211:                     this.needsSync = true;\n212:                 }",
+        "L259": "255:                             continue;\n256:                         }\n257:                     }\n258:                     // Paper end - Fix items merging through walls\n259:                     this.tryToMerge(itemEntity);\n260:                     if (this.isRemoved()) {\n261:                         break;\n262:                     }\n263:                 }\n264:             }\n265:         }\n266:     }\n267: \n268:     private boolean isMergable() {\n269:         ItemStack item = this.getItem();\n270:         return this.isAlive() && this.pickupDelay != 32767 && this.age != -32768 && this.age < this.despawnRate && item.getCount() < item.getMaxStackSize(); // Paper - Alternative item-despawn-rate\n271:     }"
+      },
+      "patchStatus": "no-safe-sites",
+      "patchMessage": "no assignable BlockPos.containing(x,y,z) local declaration"
+    }
+  ]
+}

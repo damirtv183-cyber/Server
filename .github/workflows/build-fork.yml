@@ -114,17 +114,25 @@ jobs:
             ./gradlew createMojmapBundlerJar --no-daemon
           fi
 
-      - name: Record artifact SHA-256
+      - name: Record artifact SHA-256 and stage full Kvant bundle
         run: |
+          mkdir -p kvant-bundle/plugins
           find upstream -path "*/build/libs/*.jar" -print -exec sha256sum {} \;
+          cp upstream/*-server/build/libs/*.jar kvant-bundle/ 2>/dev/null || true
+          cp upstream/build/libs/*.jar kvant-bundle/ 2>/dev/null || true
+          if [[ -f builds/kvant-optimizer-plugin-3.0.0.jar ]]; then
+            cp builds/kvant-optimizer-plugin-3.0.0.jar kvant-bundle/plugins/
+          fi
+          if [[ -f builds/kvant-agent-1.0.0.jar ]]; then
+            cp builds/kvant-agent-1.0.0.jar kvant-bundle/
+          fi
+          ls -lhR kvant-bundle
 
-      - name: Upload built server JAR
+      - name: Upload built server JAR + Kvant plugin & agent
         uses: actions/upload-artifact@v4
         with:
           name: kvant-fork-${{ github.event.inputs.mc_version }}
-          path: |
-            upstream/*-server/build/libs/*.jar
-            upstream/build/libs/*.jar
+          path: kvant-bundle/
           retention-days: 14
 
       - name: Upload NMS patch report
